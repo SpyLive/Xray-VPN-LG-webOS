@@ -1,0 +1,29 @@
+# Downloaded upstream core and generated packages
+/backend/payload/xray
+/dist/
+*.ipk
+*.zip
+*.tar.gz
+# Never commit live TV state or credentials
+/config/
+**/client.json
+**/client.runtime.json
+**/profiles/
+**/state/
+**/log/
+**/panel-auth.json
+**/tls.key
+**/tls.crt
+**/original.json
+**/*.pem
+**/*.key
+.env
+.env.*
+__pycache__/
+
+# Per-device local API capability and process state
+local-token
+local-token.new
+local-supervisor.pid
+local-supervisor.lock
+local-api.log

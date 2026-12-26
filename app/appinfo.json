@@ -1,0 +1,1 @@
+{"id":"org.xrayvpn.lg","version":"1.1.1","vendor":"Xray VPN Local","title":"Xray VPN","type":"web","main":"launcher.html","icon":"icon.png","largeIcon":"largeicon.png","resolution":"1280x720","requiredPermissions":["lunabus.query"]}

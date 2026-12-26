@@ -1,0 +1,50 @@
+#!/bin/sh
+# Separate API supervisor, independent of VPN enabled state and Homebrew IPC.
+set -eu
+umask 077
+D=/media/developer/xray-vpn/ui
+SELF="$D/local-service"
+PID="$D/local-supervisor.pid"
+LOCK="$D/local-supervisor.lock"
+NODE=/usr/bin/node
+FLOCK=/usr/bin/flock
+valid_pid(){
+    P=$(cat "$PID" 2>/dev/null || true)
+    case "$P" in ''|*[!0-9]*) return 1;; esac
+    [ "$P" -gt 1 ] && [ -r "/proc/$P/cmdline" ] &&
+      tr '\000' '\n' < "/proc/$P/cmdline" | grep -Fxq "$SELF" &&
+      tr '\000' '\n' < "/proc/$P/cmdline" | grep -Fxq supervise
+}
+case "${1:-}" in
+ start)
+    nohup "$SELF" supervise </dev/null >/dev/null 2>&1 &
+    ;;
+ supervise)
+    exec 9>"$LOCK"
+    "$FLOCK" -n 9 || exit 0
+    echo $$ > "$PID"
+    CHILD=''
+    stop_child(){
+        if [ -n "$CHILD" ]; then kill "$CHILD" 2>/dev/null || true; wait "$CHILD" 2>/dev/null || true; fi
+        rm -f "$PID"
+        exit 0
+    }
+    trap stop_child TERM INT HUP
+    while :; do
+        # Keep last launch log only; never log tokens or request bodies.
+        "$NODE" "$D/local-api.js" > "$D/local-api.log" 2>&1 9>&- &
+        CHILD=$!
+        wait "$CHILD" || true
+        CHILD=''
+        sleep 3 9>&-
+    done
+    ;;
+ stop)
+    if valid_pid; then kill "$P" 2>/dev/null || true; fi
+    (exec 9>"$LOCK"; "$FLOCK" -w 10 9)
+    ;;
+ status)
+    if valid_pid; then echo "API supervisor running (PID $P)"; else echo 'API supervisor stopped'; exit 1; fi
+    ;;
+ *) echo 'Usage: local-service {start|stop|status}'; exit 1;;
+esac
