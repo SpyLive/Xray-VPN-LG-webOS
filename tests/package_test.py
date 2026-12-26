@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
-import sys, tarfile, io, hashlib, json
-from pathlib import PurePosixPath
+import sys, tarfile, io, hashlib, json, re
+from pathlib import PurePosixPath, Path
+version=json.loads((Path(__file__).resolve().parents[1]/"app/appinfo.json").read_text())["version"]
+assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",version)
+assert Path(sys.argv[1]).name=="org.xrayvpn.lg_"+version+"_all.ipk"
 b=open(sys.argv[1],'rb').read()
 assert b[:8]==b'!<arch>\n'
 i=8; parts={}
@@ -11,7 +14,9 @@ while i<len(b):
 assert list(parts)==['debian-binary','control.tar.gz','data.tar.gz']
 assert parts['debian-binary']==b'2.0\n'
 with tarfile.open(fileobj=io.BytesIO(parts['control.tar.gz']),mode='r:gz') as t:
- assert t.getnames()==['control']; assert b'webOS-Package-Format-Version: 2' in t.extractfile('control').read()
+ assert t.getnames()==['control']; control=t.extractfile('control').read()
+ assert b'webOS-Package-Format-Version: 2' in control
+ assert ('Version: '+version+'\n').encode() in control
 with tarfile.open(fileobj=io.BytesIO(parts['data.tar.gz']),mode='r:gz') as t:
  for f in t.getmembers():
   assert not f.name.startswith(('/', './')) and '..' not in PurePosixPath(f.name).parts
@@ -23,7 +28,8 @@ with tarfile.open(fileobj=io.BytesIO(parts['data.tar.gz']),mode='r:gz') as t:
  assert t.getmember(app+'backend/payload/xray').mode==0o700
  assert t.getmember(app+'backend/local-service').mode==0o755
  assert t.getmember(app+'backend/local-api.js').isfile()
- assert json.load(t.extractfile(app+'appinfo.json'))['version']=='1.1.0'
+ assert json.load(t.extractfile(app+'appinfo.json'))['version']==version
+ assert json.load(t.extractfile('usr/palm/packages/org.xrayvpn.lg/packageinfo.json'))['version']==version
  for n in t.getnames():
   assert not any(n.endswith(x) for x in ('client.json','local-token','panel-auth.json','tls.key','original.json'))
  print('PASS: AR package, control, safe tar paths, permissions, embedded ARM ELF SHA256, no private config files')

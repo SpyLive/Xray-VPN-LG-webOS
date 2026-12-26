@@ -2,7 +2,7 @@ name: Build and verify webOS IPK
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, "release/v*"]
     tags: ['v*']
   workflow_dispatch:
 permissions:
@@ -51,6 +51,8 @@ jobs:
           ipk="dist/org.xrayvpn.lg_${version}_all.ipk"
           sh build.sh "$ipk"
           python3 tests/package_test.py "$ipk"
+          python3 scripts/homebrew-catalog.py "$ipk" dist/repo.json
+          python3 tests/homebrew-catalog-test.py "$ipk" dist/repo.json
           ar t "$ipk"
           dpkg-deb -I "$ipk"
           (cd dist && sha256sum ./*.ipk > SHA256SUMS.txt)
@@ -61,35 +63,31 @@ jobs:
           path: |
             dist/*.ipk
             dist/SHA256SUMS.txt
+            dist/repo.json
           if-no-files-found: error
           retention-days: 30
   release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: github.repository == 'SpyLive/Xray-VPN-LG-webOS' && github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v'))
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
+    concurrency:
+      group: homebrew-testing-release
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
-      - name: Verify tagged commit is on main
+      - name: Checkout tested revision
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Check ancestry
-        run: git merge-base --is-ancestor HEAD origin/main
       - name: Download tested artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: xray-vpn-webos-ipk
           path: dist
-      - name: Verify artifact checksum
-        run: cd dist && sha256sum -c SHA256SUMS.txt
-      - name: Create prerelease (no physical TV certification)
+      - name: Publish and verify test prerelease, then update catalog
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --prerelease --title "Xray VPN $GITHUB_REF_NAME" \
-            --notes "Automated IPK build and host-side tests passed. Physical webOS tests pending; not a certified stable release." \
-            dist/*.ipk dist/SHA256SUMS.txt
+        run: bash scripts/publish-prerelease.sh
