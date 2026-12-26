@@ -11,10 +11,10 @@ D="$B/ui"
 mkdir -p "$B/bin" "$B/config" "$B/state" "$B/log" "$D/profiles" "$D/www"
 chmod 700 "$B" "$B/config" "$B/state" "$D" "$D/profiles" "$D/www"
 # One update per installed release. Do not restart the tunnel on every launch.
-if [ "$(cat "$D/release" 2>/dev/null)" = 1.0.2 ] && [ -x "$B/bin/xray" ] && [ -x "$D/control" ]; then echo UI_READY; exit 0; fi
+if [ "$(cat "$D/release" 2>/dev/null)" = 1.0.3 ] && [ -x "$B/bin/xray" ] && [ -x "$D/control" ]; then echo UI_READY; exit 0; fi
 exec 8>"$D/install.lock"
 /usr/bin/flock -w 60 8
-if [ "$(cat "$D/release" 2>/dev/null)" = 1.0.2 ] && [ -x "$B/bin/xray" ] && [ -x "$D/control" ]; then echo UI_READY; exit 0; fi
+if [ "$(cat "$D/release" 2>/dev/null)" = 1.0.3 ] && [ -x "$B/bin/xray" ] && [ -x "$D/control" ]; then echo UI_READY; exit 0; fi
 if [ ! -x "$B/bin/xray" ]; then
     [ -s "$APP/backend/payload/xray" ] || { echo 'Missing ARMv7 Xray 26.10.21; install full package or supply existing binary'; exit 1; }
     echo "8a61913315449f3eca8ba0e8e7e4a3c36d764f42f8b7ebd62df7ea60de6d5d05  $APP/backend/payload/xray" | sha256sum -c - >/dev/null || { echo "Core checksum mismatch"; exit 1; }
@@ -38,8 +38,10 @@ if [ -x "$D/control" ]; then "$D/control" panel-stop >/dev/null 2>&1 || true; fi
 exec 7>"$D/control.lock"
 /usr/bin/flock -w 60 7
 WAS=0
+KEEP=0
+if [ "$(cat "$D/release" 2>/dev/null)" = 1.0.2 ] && cmp -s "$APP/backend/payload/xray-vpn" "$B/bin/xray-vpn"; then KEEP=1; fi
 [ ! -f "$B/state/enabled" ] || WAS=1
-if [ -x "$B/bin/xray-vpn" ]; then
+if [ "$KEEP" = 0 ] && [ -x "$B/bin/xray-vpn" ]; then
     [ -e "$B/bin/xray-vpn.pre-1.2.0" ] || cp -p "$B/bin/xray-vpn" "$B/bin/xray-vpn.pre-1.2.0"
     "$B/bin/xray-vpn" stop >/dev/null || { echo 'Old service failed to stop'; exit 1; }
 fi
@@ -53,12 +55,14 @@ cp "$APP/backend/QRCode/"*.js "$D/QRCode/"
 chmod 600 "$D/QRCode/"*.js
 chmod 700 "$D/control"
 for f in index.html style.css ui.js icon.png; do cp "$APP/$f" "$D/www/$f"; chmod 600 "$D/www/$f"; done
-cp "$APP/backend/payload/xray-vpn" "$B/bin/xray-vpn.new"
-chmod 700 "$B/bin/xray-vpn.new"
-mv "$B/bin/xray-vpn.new" "$B/bin/xray-vpn"
+if [ "$KEEP" = 0 ]; then
+    cp "$APP/backend/payload/xray-vpn" "$B/bin/xray-vpn.new"
+    chmod 700 "$B/bin/xray-vpn.new"
+    mv "$B/bin/xray-vpn.new" "$B/bin/xray-vpn"
+fi
 # Preserve prior autostart hook and enabled state. Fresh installation remains off until profile selection.
-if [ "$WAS" = 1 ]; then
+if [ "$KEEP" = 0 ] && [ "$WAS" = 1 ]; then
     "$B/bin/xray-vpn" start 7>&- 8>&- >/dev/null
 fi
-printf '%s\n' 1.0.2 > "$D/release"
+printf '%s\n' 1.0.3 > "$D/release"
 echo UI_READY

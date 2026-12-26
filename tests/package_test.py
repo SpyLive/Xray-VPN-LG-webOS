@@ -21,7 +21,7 @@ with tarfile.open(fileobj=io.BytesIO(parts['data.tar.gz']),mode='r:gz') as t:
  assert hashlib.sha256(x).hexdigest()=='8a61913315449f3eca8ba0e8e7e4a3c36d764f42f8b7ebd62df7ea60de6d5d05'
  assert x[:6]==b'\x7fELF\x01\x01' and x[18:20]==b'\x28\x00'
  assert t.getmember(app+'backend/payload/xray').mode==0o700
- assert json.load(t.extractfile(app+'appinfo.json'))['version']=='1.0.2'
+ assert json.load(t.extractfile(app+'appinfo.json'))['version']=='1.0.3'
  for n in t.getnames():
   assert not any(n.endswith(x) for x in ('client.json','panel-auth.json','tls.key','original.json'))
  print('PASS: AR package, control, safe tar paths, permissions, embedded ARM ELF SHA256, no private config files')

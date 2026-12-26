@@ -6,6 +6,10 @@ function write(p,s){var t=p+'.new-'+process.pid;fs.writeFileSync(t,s,{mode:384})
 function json(p){return JSON.parse(read(p));}
 function cmd(p,a,ms){var r=cp.spawnSync(p,a,{encoding:'utf8',timeout:ms||60000,maxBuffer:512*1024});if(r.error||r.status!==0)throw new Error('Команда завершилась ошибкой: '+p);return r.stdout||'';}
 function service(a){return cmd(V,[a]);}
+function executable(name){var dirs=['/usr/bin','/bin','/sbin','/usr/sbin'];for(var i=0;i<dirs.length;i++){var p=dirs[i]+'/'+name;try{if(fs.statSync(p).mode&73)return p;}catch(e){}}throw new Error('Для веб-панели не найдена утилита '+name);}
+function panelCmd(p,a,ms){var r=cp.spawnSync(p,a,{encoding:'utf8',timeout:ms||10000,maxBuffer:65536});if(r.error||r.status!==0)throw new Error('Ошибка '+p.split('/').pop()+': '+String(r.stderr||r.error||'код '+r.status).trim().slice(0,350));return r.stdout||'';}
+function autoEnabled(){try{return !!(fs.statSync('/var/lib/webosbrew/init.d/95-xray-vpn').mode&73);}catch(e){return false;}}
+
 function profileId(id){if(id!=='original'&&!/^[a-f0-9]{24}$/.test(id))throw new Error('Неверный профиль');return id;}
 function list(){return fs.readdirSync(P).filter(function(n){return /^(original|[a-f0-9]{24})\.json$/.test(n);}).map(function(n){var j=json(P+'/'+n);return {id:n.slice(0,-5),name:j.name};});}
 function proc(pid,exe){return /^[1-9][0-9]*$/.test(pid)&&read('/proc/'+pid+'/cmdline').indexOf(exe+'\u0000')!==-1;}
@@ -14,7 +18,7 @@ function status(){
  if(state==='CONNECTED'&&(!running||out.indexOf('0.0.0.0/1 dev xray0')<0||out.indexOf('128.0.0.0/1 dev xray0')<0))state='DEGRADED';
  if(fs.existsSync(C))v=json(C).outbounds[0].settings.vnext[0];
  var ip=m(/^Server IPv4: (.*)$/m),since=Number(read(S+'/connected.since'))||0;
- return {state:state||'DIRECT',desired:fs.existsSync(S+'/enabled'),autostart:fs.existsSync('/var/lib/webosbrew/init.d/95-xray-vpn'),domain:v.address,endpoint:v.address?((state==='CONNECTED'&&ip&&ip!=='UNKNOWN'?ip:v.address)+':'+v.port):'',publicIP:state==='CONNECTED'?(read(S+'/public.ip').trim()||''):'',ramKB:Number(m(/VmRSS:\s*(\d+)/)),rx:Number(read('/sys/class/net/xray0/statistics/rx_bytes')),tx:Number(read('/sys/class/net/xray0/statistics/tx_bytes')),since:since,profiles:list(),active:read(D+'/active').trim(),notifications:fs.existsSync(S+'/notifications')};
+ return {state:state||'DIRECT',desired:fs.existsSync(S+'/enabled'),autostart:autoEnabled(),domain:v.address,endpoint:v.address?((state==='CONNECTED'&&ip&&ip!=='UNKNOWN'?ip:v.address)+':'+v.port):'',publicIP:state==='CONNECTED'?(read(S+'/public.ip').trim()||''):'',ramKB:Number(m(/VmRSS:\s*(\d+)/)),rx:Number(read('/sys/class/net/xray0/statistics/rx_bytes')),tx:Number(read('/sys/class/net/xray0/statistics/tx_bytes')),since:since,profiles:list(),active:read(D+'/active').trim(),notifications:fs.existsSync(S+'/notifications')};
 }
 function test(cfg){var t=D+'/candidate-'+process.pid+'.json';write(t,JSON.stringify(cfg,null,2));try{cmd(B+'/bin/xray',['run','-test','-c',t],30000);}finally{fs.unlinkSync(t);}}
 function activate(id){
@@ -53,24 +57,23 @@ function manage(a,d){
  throw new Error('Неизвестная команда');
 }
 function panelStop(){
- var pid=read(D+'/panel.pid').trim();if(pid&&proc(pid,D+'/panel.js'))try{process.kill(Number(pid),'SIGTERM');}catch(e){}
+ var pid=read(D+'/panel.pid').trim();if(pid&&proc(pid,D+'/panel.js')){try{process.kill(Number(pid),'SIGTERM');}catch(e){}for(var t=0;t<3&&proc(pid,D+'/panel.js');t++)cmd(executable('sleep'),['1'],2000);if(proc(pid,D+'/panel.js'))throw new Error('Старая веб-панель не остановилась');}
  ['panel.pid','panel-auth.json'].forEach(function(n){try{fs.unlinkSync(D+'/'+n);}catch(e){}});
  return {message:'Веб-панель закрыта'};
 }
 function panelStart(){
- panelStop();var rt=cmd('/sbin/ip',['-4','route','show','default']),m=rt.match(/\bdev (wlan0|wlan1|eth0)\b/);if(!m)throw new Error('Нет физического интерфейса');
- var a=cmd('/sbin/ip',['-4','addr','show','dev',m[1]]).match(/\binet (\d+\.\d+\.\d+\.\d+)\//);if(!a)throw new Error('Нет IPv4');
- var ip=a[1],token=crypto.randomBytes(16).toString('hex'),ssl='/usr/bin/openssl',cf=D+'/tls.cnf';
- if(!fs.existsSync(ssl))throw new Error('OpenSSL не найден');
+ panelStop();var ipcmd=executable('ip'),rt=panelCmd(ipcmd,['-4','route','show','default']),m=rt.match(/\bdev (wlan0|wlan1|eth0)\b/);if(!m)throw new Error('Нет физического интерфейса');
+ var a=panelCmd(ipcmd,['-4','addr','show','dev',m[1]]).match(/\binet (\d+\.\d+\.\d+\.\d+)\//);if(!a)throw new Error('Нет IPv4');
+ var ip=a[1],token=crypto.randomBytes(16).toString('hex'),ssl=executable('openssl'),curl=executable('curl'),cf=D+'/tls.cnf';
  if(!fs.existsSync(D+'/tls.key')||!fs.existsSync(D+'/tls.crt')||read(D+'/tls.ip').trim()!==ip||cp.spawnSync(ssl,['x509','-checkend','3600','-noout','-in',D+'/tls.crt']).status!==0){
   write(cf,'[req]\nprompt=no\ndistinguished_name=dn\nx509_extensions=ext\n[dn]\nCN='+ip+'\n[ext]\nsubjectAltName=IP:'+ip+'\n');
-  cmd(ssl,['req','-x509','-newkey','rsa:2048','-sha256','-nodes','-days','365','-config',cf,'-keyout',D+'/tls.key','-out',D+'/tls.crt'],30000);fs.chmodSync(D+'/tls.key',384);write(D+'/tls.ip',ip);
+  panelCmd(ssl,['req','-x509','-newkey','rsa:2048','-sha256','-nodes','-days','365','-config',cf,'-keyout',D+'/tls.key','-out',D+'/tls.crt'],30000);fs.chmodSync(D+'/tls.key',384);write(D+'/tls.ip',ip);
  }
- var fingerprint=cmd(ssl,['x509','-in',D+'/tls.crt','-noout','-fingerprint','-sha256']).trim(),expires=Date.now()+900000,u='https://'+ip+':8766/';
- write(D+'/panel-auth.json',JSON.stringify({ip:ip,token:token,expires:expires,wan:m[1]}));
- var fd=fs.openSync(D+'/panel.log','w',384),ch=cp.spawn(NODE,[D+'/panel.js'],{detached:true,stdio:['ignore',fd,fd]});fs.closeSync(fd);ch.unref();write(D+'/panel.pid',String(ch.pid));
- var ok=false;for(var i=0;i<8;i++){var r=cp.spawnSync('/usr/bin/curl',['-4','-fs','--cacert',D+'/tls.crt','--connect-timeout','1','--max-time','2',u]);if(r.status===0){ok=true;break;}cmd('/bin/sleep',['1'],2000);}
- if(!ok){panelStop();throw new Error('HTTPS-панель не запустилась. См. panel.log');}
+ var fingerprint=panelCmd(ssl,['x509','-in',D+'/tls.crt','-noout','-fingerprint','-sha256']).trim(),expires=Date.now()+900000,u='https://'+ip+':8766/';
+ write(D+'/panel-auth.json',JSON.stringify({ip:ip,token:token,expires:expires,wan:m[1],ipcmd:ipcmd}));
+ var fd=fs.openSync(D+'/panel.log','w',384),ch=cp.spawn(NODE,[D+'/panel.js'],{detached:true,stdio:['ignore',fd,fd]});fs.closeSync(fd);ch.on('error',function(){});ch.unref();if(!ch.pid)throw new Error('Не удалось запустить Node HTTPS-панель');write(D+'/panel.pid',String(ch.pid));
+ var ok=false,reason='';for(var i=0;i<8;i++){var r=cp.spawnSync(curl,['-4','-fsS','--noproxy','*','--cacert',D+'/tls.crt','--connect-timeout','1','--max-time','2',u],{encoding:'utf8',timeout:4000});if(r.status===0){ok=true;break;}reason=String(r.stderr||r.error||'код '+r.status).trim().slice(0,250);if(!proc(String(ch.pid),D+'/panel.js'))break;cmd(executable('sleep'),['1'],2000);}
+ if(!ok){var log=read(D+'/panel.log').split('\n').filter(function(n){return /Error:|error:|EADDR|EACCES|SSL|TLS/i.test(n);}).slice(0,2).join(' ').slice(0,350);panelStop();throw new Error('HTTPS-панель не запустилась: '+(log||reason||'см. panel.log'));}
  var qr=new QR(5,1);qr.addData(u+'#token='+token);qr.make();var matrix=[];for(var y=0;y<qr.getModuleCount();y++){var row='';for(var x=0;x<qr.getModuleCount();x++)row+=qr.isDark(y,x)?'1':'0';matrix.push(row);}
  return {url:u,token:token,fingerprint:fingerprint,expires:expires,qr:matrix,message:'Панель доступна 15 минут'};
 }
@@ -81,8 +84,9 @@ function run(a,d){
  if(a==='import'||a==='edit')return importProfile(d,a==='edit');
  if(['rename','delete','export'].indexOf(a)>=0)return manage(a,d);
  if(a==='panel-start')return panelStart();if(a==='panel-stop')return panelStop();
- if(a==='notifications'){if(fs.existsSync(S+'/notifications'))fs.unlinkSync(S+'/notifications');else write(S+'/notifications','1');return {message:'Настройка уведомлений изменена'};}
- if(['start','stop','restart','enable','disable'].indexOf(a)>=0){service(a);return {message:'Команда выполнена. Статус обновится.'};}
+ if(a==='notifications'){if(fs.existsSync(S+'/notifications'))fs.unlinkSync(S+'/notifications');else write(S+'/notifications','1');return {message:'Настройка уведомлений изменена',notifications:fs.existsSync(S+'/notifications')};}
+ if(a==='enable'||a==='disable'){service(a);var on=autoEnabled();if(on!==(a==='enable'))throw new Error('Автозапуск не изменился: проверьте root и init.d');return {message:'Автозапуск '+(on?'включён':'выключен'),autostart:on};}
+ if(['start','stop','restart'].indexOf(a)>=0){service(a);return {message:'Команда выполнена. Статус обновится.'};}
  throw new Error('Неизвестная команда');
 }
 function execute(a,d){try{process.stdout.write(JSON.stringify(run(a,d)));}catch(e){process.stdout.write(JSON.stringify({error:e.message||'Ошибка'}));}}

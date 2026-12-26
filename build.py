@@ -3,7 +3,7 @@
 from __future__ import print_function
 import os, sys, shutil, tempfile, tarfile, gzip, json, struct, hashlib
 BASE=os.path.dirname(os.path.abspath(__file__))
-OUT=os.path.abspath(sys.argv[1]) if len(sys.argv)>1 else os.path.join(BASE,'dist/org.xrayvpn.lg_1.0.2_all.ipk')
+OUT=os.path.abspath(sys.argv[1]) if len(sys.argv)>1 else os.path.join(BASE,'dist/org.xrayvpn.lg_1.0.3_all.ipk')
 def ar_write(out, files):
     with open(out,'wb') as f:
         f.write(b'!<arch>\n')
@@ -42,9 +42,9 @@ def build():
         shutil.copytree(os.path.join(BASE,'app'),app)
         shutil.copytree(os.path.join(BASE,'backend'),os.path.join(app,'backend'))
         for p in ['backend/control','backend/install.sh','backend/payload/xray-vpn','backend/payload/xray']:os.chmod(os.path.join(app,p),0o700 if p.endswith('/xray') else 0o755)
-        with open(os.path.join(pkg,'packageinfo.json'),'w') as f:json.dump(dict(id='org.xrayvpn.lg',version='1.0.2',app='org.xrayvpn.lg'),f)
+        with open(os.path.join(pkg,'packageinfo.json'),'w') as f:json.dump(dict(id='org.xrayvpn.lg',version='1.0.3',app='org.xrayvpn.lg'),f)
         n=sum(os.path.getsize(os.path.join(root,x)) for root,dirs,files in os.walk(data) for x in files)
-        with open(os.path.join(ctrl,'control'),'w') as f:f.write('Package: org.xrayvpn.lg\nVersion: 1.0.2\nSection: misc\nPriority: optional\nArchitecture: all\nMaintainer: Xray VPN Local\nInstalled-Size: %d\nDescription: Xray VPN for rooted LG webOS with ARMv7 core.\nwebOS-Package-Format-Version: 2\nwebOS-Packager-Version: custom-debian2\n'%((n+1023)//1024))
+        with open(os.path.join(ctrl,'control'),'w') as f:f.write('Package: org.xrayvpn.lg\nVersion: 1.0.3\nSection: misc\nPriority: optional\nArchitecture: all\nMaintainer: Xray VPN Local\nInstalled-Size: %d\nDescription: Xray VPN for rooted LG webOS with ARMv7 core.\nwebOS-Package-Format-Version: 2\nwebOS-Packager-Version: custom-debian2\n'%((n+1023)//1024))
         with open(os.path.join(tmp,'debian-binary'),'wb') as f:f.write(b'2.0\n')
         pack_tar(os.path.join(tmp,'control.tar.gz'),ctrl,['control'])
         pack_tar(os.path.join(tmp,'data.tar.gz'),data,['usr'])

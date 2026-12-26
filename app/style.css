@@ -15,3 +15,10 @@ label{display:block;margin:8px 0}input,textarea{width:98%;display:block}textarea
 pre{white-space:pre-wrap;word-wrap:break-word;background:#111b26;padding:16px;font-size:16px;max-height:300px;overflow:auto}#message{min-height:27px;color:#87dbff;font-size:19px}
 .qrrow{display:table;width:100%}.qrrow canvas{background:white;margin-right:18px;vertical-align:top}.qrrow>div{display:table-cell;vertical-align:top;word-break:break-all}#panelCode,#fingerprint{font-size:16px}#panelTimer{color:#48d6a0}
 @media(max-width:780px){html,body{font-size:16px}main{padding:10px}header h1{font-size:25px}h2{font-size:23px}.hero{display:block}.hero>*{display:block}.hero #lamp{float:left;margin:5px 10px 0 0}.statusline{width:auto}.actions{text-align:left}.stats{display:block;margin:0;width:100%}.stats>div{display:inline-block;width:48%;margin:1%}.stats strong{font-size:20px}.settings button{font-size:15px}.qrrow,.qrrow>div{display:block}.qrrow canvas{max-width:100%}button{font-size:16px}}
+
+/* Modal views stay inside the 1280x720 TV viewport; dashboard typography unchanged. */
+.modal{position:fixed;top:20px;left:30px;right:30px;bottom:20px;margin:0;padding:24px;z-index:20;overflow:auto;box-shadow:0 0 0 50px #101722;border:2px solid #48627b}
+#logBox #diagnostic{height:65%;height:calc(100% - 135px);max-height:none;min-height:120px;font-size:19px;line-height:1.35;overflow:auto;margin:8px 0 0;outline:none;border:2px solid #48627b}#diagnostic:focus{border-color:#87dbff}.logHint{font-size:17px}#closeLogs{float:right;margin-top:-40px}#message{padding:7px 12px;background:#1b2736;border-radius:8px;margin:0 0 8px;word-wrap:break-word}#panelError{color:#87dbff;margin:8px 0;word-wrap:break-word}#panelInfo .qrrow{padding-top:12px}
+@media(max-width:780px){.modal{top:8px;left:8px;right:8px;bottom:8px;padding:14px}#closeLogs{float:none;margin:4px}#logBox #diagnostic{height:calc(100% - 170px);font-size:16px}}
+
+@media(min-width:781px){#message{position:fixed;top:17px;left:370px;right:180px;max-height:62px;overflow:auto;background:#1b2736;z-index:5;font-size:17px}}

@@ -1,10 +1,12 @@
 (function(){
 'use strict';
-var tv=!!(window.PalmSystem||window.PalmServiceBridge)||location.protocol==='file:',token='',busy=false,state={},bridge=null,selected='',editing='',sig='',last=null,expires=0,init=false;
+var tv=!!(window.PalmSystem||window.PalmServiceBridge)||location.protocol==='file:',token='',busy=false,state={},bridge=null,selected='',editing='',sig='',last=null,expires=0,init=false,inflight='',pending=null;
 var $=function(id){return document.getElementById(id);};
 function text(id,v){$(id).textContent=v===undefined?'—':String(v);}
 function show(id,on){$(id).hidden=!on;}
-function msg(s){text('message',s);}
+function msg(s){text('message',s);show('message',!!s);}
+function modal(){var ids=['logBox','panelInfo','importBox'];for(var i=0;i<ids.length;i++)if(!$(ids[i]).hidden)return $(ids[i]);return null;}
+function showModal(id){['logBox','panelInfo','importBox'].forEach(function(n){show(n,n===id);});}
 function hex(s){var b=unescape(encodeURIComponent(s)),o='',i;for(i=0;i<b.length;i++)o+=('0'+b.charCodeAt(i).toString(16)).slice(-2);return o;}
 function ipc(command,cb,timeout){
  var done=false,timer,finish=function(e,r){if(done)return;done=true;clearTimeout(timer);bridge=null;cb(e,r);};
@@ -45,22 +47,38 @@ function drawQR(rows){var c=$('qr'),ctx=c.getContext('2d'),n=rows.length,scale=M
 function closeForm(){show('importBox',false);$('profileData').value='';$('profileName').value='';editing='';$('add').focus();}
 function login(code){token=code;show('login',false);show('dash',true);run('status');}
 function run(a,d,quiet){
- if(busy)return;busy=true;if(!quiet)msg('Выполняется…');
+ if(busy){
+  if(quiet)return;
+  if(inflight==='status'&&!pending){pending={a:a,d:d||{}};msg('Команда в очереди…');}
+  else msg('Дождитесь завершения текущей команды…');
+  return;
+ }
+ if(a==='toggle-auto')a=state.autostart?'disable':'enable';
+ if(a==='toggle-vpn')a=state.desired?'stop':'start';
+ busy=true;inflight=a;
+ if(!quiet)msg('Выполняется…');
+ if(a==='logs'){showModal('logBox');text('diagnostic','Загрузка журнала…');$('closeLogs').focus();}
+ if(a==='panel-start'){showModal('panelInfo');text('panelError','Запуск защищённой панели…');text('panelAddress','');text('panelCode','');text('fingerprint','');text('panelTimer','');show('qr',false);$('panelStop').focus();}
+
  req(a,d||{},function(err,r){
-  busy=false;
-  if(err||!r||r.error){var e=err||(r&&r.error)||'Нет ответа';msg(e);if(a==='status'){text('state','Ошибка получения статуса');if(!tv&&e==='Неверный код'){token='';show('login',true);show('dash',false);text('loginError',e);}}return;}
+  busy=false;inflight='';
+  try{
+  if(err||!r||r.error){var e=err||(r&&r.error)||'Нет ответа';msg(e);if(a==='logs')text('diagnostic',e);if(a==='panel-start'||a==='panel-stop')text('panelError',e);if(a==='status'){text('state','Ошибка получения статуса');if(!tv&&e==='Неверный код'){token='';show('login',true);show('dash',false);text('loginError',e);}}return;}
   if(!quiet)msg(r.message||'Готово');
   if(a==='status'){render(r);return;}
-  if(a==='logs'){show('logBox',true);text('diagnostic',r.logs);$('closeLogs').focus();return;}
-  if(a==='panel-start'){show('panelInfo',true);text('panelAddress',r.url);text('panelCode','Код: '+r.token);text('fingerprint',r.fingerprint);expires=r.expires;drawQR(r.qr);$('panelStop').focus();return;}
-  if(a==='panel-stop'){show('panelInfo',false);expires=0;return;}
-  if(a==='export'){editing='';show('importBox',true);text('formTitle','Экспорт JSON / редактирование копии');$('profileName').value=r.name;$('profileData').value=r.value;$('profileData').focus();if(d.edit){editing=d.id;text('formTitle','Редактирование профиля');}return;}
+  if(a==='logs'){text('diagnostic',r.logs||'Журнал пока пуст');$('diagnostic').scrollTop=0;$('diagnostic').focus();return;}
+  if(a==='panel-start'){text('panelError','Панель доступна 15 минут');text('panelAddress',r.url);text('panelCode','Код: '+r.token);text('fingerprint',r.fingerprint);expires=r.expires;try{drawQR(r.qr);show('qr',true);}catch(e){text('panelError','QR не отрисован. Используйте адрес и код вручную.');}$('panelStop').focus();return;}
+  if(a==='panel-stop'){show('panelInfo',false);expires=0;$('panel').focus();return;}
+  if(a==='export'){editing='';showModal('importBox');text('formTitle','Экспорт JSON / редактирование копии');$('profileName').value=r.name;$('profileData').value=r.value;$('profileData').focus();if(d.edit){editing=d.id;text('formTitle','Редактирование профиля');}return;}
   if(a==='import'||a==='edit')closeForm();
-  setTimeout(function(){run('status',{},true);},500);
+  if(typeof r.autostart==='boolean'){state.autostart=r.autostart;text('auto','Автозапуск: '+(r.autostart?'вкл.':'выкл.'));}
+  if(typeof r.notifications==='boolean'){state.notifications=r.notifications;text('notify','Уведомления: '+(r.notifications?'вкл.':'выкл.'));}
+  setTimeout(function(){run('status',{},true);},100);
+  }finally{if(pending){var q=pending;pending=null;run(q.a,q.d);}}
  });
 }
-$('refresh').onclick=function(){run('status');};$('toggle').onclick=function(){run(state.desired?'stop':'start');};$('restart').onclick=function(){run('restart');};$('auto').onclick=function(){run(state.autostart?'disable':'enable');};$('notify').onclick=function(){run('notifications');};$('logs').onclick=function(){run('logs');};$('closeLogs').onclick=function(){show('logBox',false);$('logs').focus();};$('panel').onclick=function(){run('panel-start');};$('panelStop').onclick=function(){run('panel-stop');};
-$('add').onclick=function(){editing='';text('formTitle','Импорт профиля');$('profileName').value='';$('profileData').value='';show('importBox',true);$('profileName').focus();};
+$('refresh').onclick=function(){run('status');};$('toggle').onclick=function(){run('toggle-vpn');};$('restart').onclick=function(){run('restart');};$('auto').onclick=function(){run('toggle-auto');};$('notify').onclick=function(){run('notifications');};$('logs').onclick=function(){run('logs');};$('closeLogs').onclick=function(){show('logBox',false);$('logs').focus();};$('panel').onclick=function(){run('panel-start');};$('panelStop').onclick=function(){run('panel-stop');};
+$('add').onclick=function(){editing='';text('formTitle','Импорт профиля');$('profileName').value='';$('profileData').value='';showModal('importBox');$('profileName').focus();};
 $('activate').onclick=function(){if(selected&&confirm('Активировать профиль '+name()+'?'))run('activate',{id:selected});};$('rename').onclick=function(){var n=prompt('Новое название',name());if(n)run('rename',{id:selected,name:n});};$('edit').onclick=function(){run('export',{id:selected,edit:true});};$('remove').onclick=function(){if(confirm('Удалить '+name()+'?'))run('delete',{id:selected});};$('export').onclick=function(){run('export',{id:selected});};
 $('import').onclick=function(){run(editing?'edit':'import',{id:editing,name:$('profileName').value,value:$('profileData').value});};$('cancel').onclick=closeForm;
 $('file').onchange=function(){var f=this.files&&this.files[0];if(!f)return;if(f.size>65536){msg('Файл слишком большой');return;}var reader=new FileReader();reader.onload=function(){$('profileData').value=reader.result;};reader.readAsText(f);};
@@ -74,11 +92,12 @@ if(tv){
  if(fragment){try{history.replaceState(null,'',location.pathname);}catch(e){location.hash='';}login(fragment[1]);}else $('token').focus();
 }
 document.addEventListener('keydown',function(e){
- var k=e.keyCode;if(k===461&&tv){if(!$('importBox').hidden){closeForm();e.preventDefault();return;}if(window.PalmSystem&&window.PalmSystem.platformBack)window.PalmSystem.platformBack();else window.close();return;}
+ var k=e.keyCode;if((k===461||k===27)&&tv){if(!$('logBox').hidden){show('logBox',false);$('logs').focus();e.preventDefault();return;}if(!$('panelInfo').hidden){run('panel-stop');e.preventDefault();return;}if(!$('importBox').hidden){closeForm();e.preventDefault();return;}if(window.PalmSystem&&window.PalmSystem.platformBack)window.PalmSystem.platformBack();else window.close();return;}
+ if(document.activeElement===$('diagnostic')&&(k===38||k===40)){var log=$('diagnostic');if(k===38&&log.scrollTop===0)$('closeLogs').focus();else log.scrollTop+=k===38?-90:90;e.preventDefault();return;}
  if([37,38,39,40].indexOf(k)<0||/INPUT|TEXTAREA/.test(document.activeElement.tagName))return;
- var a=document.activeElement,all=document.querySelectorAll('button,input,textarea'),r=a.getBoundingClientRect(),best=null,score=Infinity;for(var i=0;i<all.length;i++){var b=all[i];if(b===a||b.disabled||!b.offsetWidth)continue;var q=b.getBoundingClientRect(),dx=(q.left+q.right-r.left-r.right)/2,dy=(q.top+q.bottom-r.top-r.bottom)/2,major=k===37?-dx:k===39?dx:k===38?-dy:dy,minor=k===37||k===39?Math.abs(dy):Math.abs(dx);if(major>0&&major+minor*3<score){score=major+minor*3;best=b;}}if(best){best.focus();e.preventDefault();}
+ var a=document.activeElement||$('refresh'),all=(modal()||document).querySelectorAll('button,input,textarea,[tabindex]'),r=a.getBoundingClientRect(),best=null,score=Infinity;for(var i=0;i<all.length;i++){var b=all[i];if(b===a||b.disabled||!b.offsetWidth)continue;var q=b.getBoundingClientRect(),dx=(q.left+q.right-r.left-r.right)/2,dy=(q.top+q.bottom-r.top-r.bottom)/2,major=k===37?-dx:k===39?dx:k===38?-dy:dy,minor=k===37||k===39?Math.abs(dy):Math.abs(dx);if(major>0&&major+minor*3<score){score=major+minor*3;best=b;}}if(best){best.focus();e.preventDefault();}
 });
-setInterval(function(){if(!busy&&!init&&(tv||token))run('status',{},true);},3000);
-setInterval(function(){if(expires){var left=Math.ceil((expires-Date.now())/1000);if(left<=0){expires=0;show('panelInfo',false);}else text('panelTimer','Доступ ещё '+time(left));}},1000);
+setInterval(function(){if(!busy&&!init&&!modal()&&(tv||token))run('status',{},true);},3000);
+setInterval(function(){if(expires){var left=Math.ceil((expires-Date.now())/1000);if(left<=0){expires=0;show('panelInfo',false);$('panel').focus();msg('Время доступа к веб-панели истекло');}else text('panelTimer','Доступ ещё '+time(left));}},1000);
 if(tv)$('refresh').focus();
 }());

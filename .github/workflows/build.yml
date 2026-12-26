@@ -31,7 +31,9 @@ jobs:
           node tests/runtime.test.js
           node tests/controller.test.js
           node tests/ui-mock.test.js
+          node tests/ui-async.test.js
           sh tests/panel-test.sh
+          node tests/panel-controller.test.js
       - name: Download exact upstream Xray ARMv7
         run: sh scripts/fetch-core.sh
       - name: Build and inspect IPK
