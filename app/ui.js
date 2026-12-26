@@ -1,13 +1,13 @@
 (function(){
 'use strict';
-var tv=!!(window.PalmSystem||window.PalmServiceBridge)||location.protocol==='file:',token='',busy=false,state={},bridge=null,ready=false,manageMode=false,editField='',keyboardVisible=false,selected='',editing='',sig='',last=null,expires=0,init=false,inflight='',pending=null,installAttempted=false;
+var loopback=location.protocol==='http:'&&location.hostname==='127.0.0.1'&&location.port==='8767',fileTv=location.protocol==='file:'||(!/^https?:$/.test(location.protocol)&&!!(window.PalmSystem||window.PalmServiceBridge)),tv=fileTv||loopback,token='',busy=false,state={},bridge=null,ready=false,manageMode=false,editField='',keyboardVisible=false,selected='',editing='',sig='',last=null,expires=0,init=false,inflight='',pending=null,installAttempted=false;
 var $=function(id){return document.getElementById(id);};
 function text(id,v){$(id).textContent=v===undefined?'—':String(v);}
 function show(id,on){$(id).hidden=!on;}
 function msg(s){text('message',s);show('message',!!s);if(!$('importBox').hidden)text('formMessage',s);}
 function modal(){var ids=['logBox','panelInfo','importBox'];for(var i=0;i<ids.length;i++)if(!$(ids[i]).hidden)return $(ids[i]);return null;}
 function showModal(id){['logBox','panelInfo','importBox'].forEach(function(n){show(n,n===id);});}
-function hex(s){var b=unescape(encodeURIComponent(s)),o='',i;for(i=0;i<b.length;i++)o+=('0'+b.charCodeAt(i).toString(16)).slice(-2);return o;}
+
 function ipc(command,cb,timeout){
  var done=false,timer,local,finish=function(e,r){if(done)return;done=true;clearTimeout(timer);if(bridge===local)bridge=null;cb(e,r);};
  timer=setTimeout(function(){if(done)return;done=true;clearTimeout(timer);if(bridge===local)bridge=null;try{if(local&&local.cancel)local.cancel();}catch(e){}cb('Homebrew IPC не отвечает. Нажмите Обновить.');},timeout||120000);
@@ -15,18 +15,13 @@ function ipc(command,cb,timeout){
  local.call('luna://org.webosbrew.hbchannel.service/exec',JSON.stringify({command:command}));}catch(e){finish('Homebrew IPC недоступен');}
 }
 function req(action,data,cb){
- if(tv){
-  var args=action;
-  if(action==='activate'){if(!/^(original|[a-f0-9]{24})$/.test(data.id)){cb('Неверный профиль');return;}args+=' '+data.id;}
-  else if(['import','edit','rename','delete','export'].indexOf(action)>=0){try{var s=hex(JSON.stringify({action:action,data:data}));if(s.length>48000)throw Error('Для большого JSON используйте веб-панель');args='request-hex '+s;}catch(e){cb(e.message);return;}}
-  if(!/^(status|start|stop|restart|enable|disable|notifications|logs|panel-start|panel-stop|activate (?:original|[a-f0-9]{24})|request-hex [a-f0-9]+)$/.test(args)){cb('Запрещённая команда');return;}
-  ipc('/media/developer/xray-vpn/ui/control '+args,function(e,s){if(e){cb(e);return;}var r;try{r=JSON.parse(s);}catch(err){cb('Некорректный ответ backend');return;}cb(null,r);},action==='status'?8000:120000);
- }else{
-  var x=new XMLHttpRequest(),done=false,finish=function(e,r){if(done)return;done=true;cb(e,r);};
-  x.open('POST','/api',true);x.timeout=action==='status'?8000:120000;x.setRequestHeader('Content-Type','application/json');x.setRequestHeader('X-Xray-Token',token);
-  x.onreadystatechange=function(){if(x.readyState!==4)return;var r;try{r=JSON.parse(x.responseText);}catch(e){finish('Нет ответа панели');return;}finish(x.status===200?null:r.error||'Ошибка доступа',r);};
-  x.onerror=function(){finish('Нет соединения с панелью');};x.ontimeout=function(){finish('Тайм-аут');};x.send(JSON.stringify({action:action,data:data||{}}));
- }
+ var x=new XMLHttpRequest(),done=false,finish=function(e,r){if(done)return;done=true;cb(e,r);};
+ try{
+ x.open('POST',fileTv?'http://127.0.0.1:8767/api':'/api',true);x.timeout=action==='status'?8000:180000;
+ x.setRequestHeader('Content-Type','application/json');x.setRequestHeader('X-Xray-Token',token);
+ x.onreadystatechange=function(){if(x.readyState!==4)return;var r;try{r=JSON.parse(x.responseText);}catch(e){finish(tv?'Локальный API недоступен':'Нет ответа панели');return;}finish(x.status===200?null:r.error||'Ошибка доступа',r);};
+ x.onerror=function(){finish(tv?'Нет соединения с локальным API':'Нет соединения с панелью');};x.ontimeout=function(){finish('Тайм-аут. Проверьте статус перед повтором команды.');};x.send(JSON.stringify({action:action,data:data||{}}));
+ }catch(e){finish(tv?'Локальный API недоступен в этом WebKit':'Ошибка запроса');}
 }
 function bytes(n){n=Number(n)||0;return n>=1048576?(n/1048576).toFixed(2)+' МиБ':(n/1024).toFixed(1)+' КиБ';}
 function time(n){n=Math.max(0,Math.floor(n));return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(function(x){return ('0'+x).slice(-2);}).join(':');}
@@ -46,14 +41,14 @@ function render(r){
  var signature=JSON.stringify(profiles);if(signature!==sig){sig=signature;var parent=$('profiles'),focused=document.activeElement&&document.activeElement.profileId,restore=null;while(parent.firstChild)parent.removeChild(parent.firstChild);profiles.forEach(function(p){var b=document.createElement('button');b.profileId=p.id;b.profileName=p.name;b.onfocus=function(){choose(p.id);};b.onclick=function(){choose(p.id);if(!manageMode&&p.id!==state.active)run('activate',{id:p.id});};parent.appendChild(b);if(focused===p.id)restore=b;});if(restore)restore.focus();}syncProfiles();
 }
 function drawQR(rows){var c=$('qr'),ctx=c.getContext('2d'),n=rows.length,scale=Math.floor(c.width/(n+8)),offset=Math.floor((c.width-n*scale)/2);ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='#111';for(var y=0;y<n;y++)for(var x=0;x<n;x++)if(rows[y].charAt(x)==='1')ctx.fillRect(offset+x*scale,offset+y*scale,scale,scale);}
-function fieldLabel(id){var v=$(id).value||'';text(id+'Nav',id==='profileName'?(v||'Введите название'):(v?'Введено '+v.length+' символов':'Введите ссылку или JSON'));}
+function fieldLabel(id){var v=$(id).value||'';text(id+'Nav',id==='profileName'?(v||'Введите название'):(v?'Введено '+v.length+' символов':id==='localKey'?'Ввести ключ':'Введите ссылку или JSON'));}
 function endEdit(focus){if(!editField)return;var id=editField;editField='';keyboardVisible=false;fieldLabel(id);show(id,false);show(id+'Nav',true);if(focus)$(id+'Nav').focus();if($(id).blur)$(id).blur();}
 function beginEdit(id){endEdit(false);editField=id;show(id+'Nav',false);show(id,true);$(id).focus();}
 function openForm(id){showModal('importBox');text('formMessage','');show('formHint',tv);['profileName','profileData'].forEach(function(n){fieldLabel(n);show(n+'Nav',tv);show(n,!tv);});$(id+(tv?'Nav':'')).focus();}
 function closeForm(){endEdit(false);show('importBox',false);$('profileData').value='';$('profileName').value='';editing='';$('add').focus();}
 function login(code){token=code;show('login',false);show('dash',true);run('status');}
 function run(a,d,quiet){
- if(tv&&!ready&&!busy){if(a==='status')bootstrap(!quiet);else msg('Сначала восстановите связь с Homebrew: Обновить');return;}
+ if(tv&&!ready&&!busy){if(a==='status')bootstrap(!quiet);else msg('Сначала восстановите связь с локальным API: Обновить');return;}
  if(busy){
   if(quiet)return;
   if(inflight==='status'&&!pending){pending={a:a,d:d||{}};msg('Команда в очереди…');}
@@ -70,7 +65,7 @@ function run(a,d,quiet){
  req(a,d||{},function(err,r){
   busy=false;inflight='';
   try{
-  if(err||!r||r.error){var e=err||(r&&r.error)||'Нет ответа';msg(e);if(a==='logs')text('diagnostic',e);if(a==='panel-start'||a==='panel-stop')text('panelError',e);if(a==='status'){if(tv){ready=false;text('state','Нет связи с Homebrew');}else text('state','Ошибка получения статуса');if(!tv&&e==='Неверный код'){token='';show('login',true);show('dash',false);text('loginError',e);}}return;}
+  if(err||!r||r.error){var e=err||(r&&r.error)||'Нет ответа';msg(e);if(a==='logs')text('diagnostic',e);if(a==='panel-start'||a==='panel-stop')text('panelError',e);if(a==='status'){if(tv){ready=false;text('state','Нет связи с локальным API');$('lamp').className='';showSetup();}else text('state','Ошибка получения статуса');if(!tv&&e==='Неверный код'){token='';show('login',true);show('dash',false);text('loginError',e);}}return;}
   if(!quiet)msg(r.message||'Готово');
   if(a==='status'){render(r);return;}
   if(a==='logs'){text('diagnostic',r.logs||'Журнал пока пуст');$('diagnostic').scrollTop=0;$('diagnostic').focus();return;}
@@ -91,29 +86,46 @@ $('manageMode').onclick=function(){manageMode=!manageMode;this.setAttribute('ari
 $('import').onclick=function(){run(editing?'edit':'import',{id:editing,name:$('profileName').value,value:$('profileData').value});};$('cancel').onclick=closeForm;
 $('file').onchange=function(){var f=this.files&&this.files[0];if(!f)return;if(f.size>65536){msg('Файл слишком большой');return;}var reader=new FileReader();reader.onload=function(){$('profileData').value=reader.result;};reader.readAsText(f);};
 $('sign').onclick=function(){var c=$('token').value;$('token').value='';login(c);};
+function saveToken(v){
+ token=v;
+ try{window.localStorage.setItem('xray-local-token-v1',v);}catch(e){}
+}
+function storedToken(){try{return window.localStorage.getItem('xray-local-token-v1')||'';}catch(e){return '';}}
+function showSetup(){
+ show('setupBox',true);if(editField!=='localKey'){show('localKey',false);show('localKeyNav',true);}show('localSetup',fileTv);show('localFallback',fileTv&&/^[a-f0-9]{64}$/.test(token));
+}
+function provision(){
+ if(busy||!fileTv)return;
+ busy=true;init=true;inflight='install';installAttempted=true;msg('Установка или восстановление локального API…');
+ ipc('/bin/sh /media/developer/apps/usr/palm/applications/org.xrayvpn.lg/backend/install.sh && cat /media/developer/xray-vpn/ui/local-token',function(e,s){
+  busy=false;init=false;inflight='';
+  var key=!e&&s.match(/(?:^|\n)([a-f0-9]{64})(?:\r?\n|$)/);
+  if(e||s.indexOf('UI_READY')<0||!key){ready=false;pending=null;text('state','Локальный API не настроен');msg(e||'Установка не подтверждена');showSetup();return;}
+  saveToken(key[1]);bootstrap(false);
+ },120000);
+}
 function bootstrap(explicit){
  if(busy)return;
- if(explicit)installAttempted=false;
+ if(!/^[a-f0-9]{64}$/.test(token)){
+  ready=false;text('state','Локальный API не настроен');showSetup();msg('Выполните настройку API или введите ключ.');return;
+ }
  init=true;busy=true;inflight='status';
- if(!ready)msg('Проверка Homebrew…');
- ipc('if [ "$(cat /media/developer/xray-vpn/ui/release 2>/dev/null)" = 1.0.4 ] && [ -x /media/developer/xray-vpn/ui/control ]; then /media/developer/xray-vpn/ui/control status; else echo UI_INSTALL_REQUIRED; fi',function(e,s){
+ if(!ready)msg('Проверка локального API…');
+ req('status',{},function(e,r){
   busy=false;init=false;inflight='';
-  if(e){ready=false;pending=null;text('state','Нет связи с Homebrew');msg(e);return;}
-  if(s.trim()==='UI_INSTALL_REQUIRED'){
-   if(installAttempted){text('state','Требуется установка');msg('Нажмите Обновить для повторной установки');pending=null;return;}
-   installAttempted=true;busy=true;init=true;inflight='install';msg('Обновление компонентов…');
-   ipc('/bin/sh /media/developer/apps/usr/palm/applications/org.xrayvpn.lg/backend/install.sh',function(err,out){
-    busy=false;init=false;inflight='';
-    if(err||out.indexOf('UI_READY')<0){ready=false;pending=null;text('state','Установка не подтверждена');msg(err||out||'Ошибка инициализации');return;}
-    bootstrap(false);
-   },120000);return;
-  }
-  var r;try{r=JSON.parse(s);if(!r||r.error||!r.state)throw Error('status');}catch(ex){ready=false;pending=null;text('state','Ошибка backend');msg('Не получен статус службы');return;}
-  ready=true;render(r);msg('');if(pending){var q=pending;pending=null;run(q.a,q.d);}
- },8000);
+  if(e||!r||!r.state||r.apiVersion!=='1.1.0'){ready=false;pending=null;text('state','Нет связи с локальным API');$('lamp').className='';msg(e||'Требуется обновление локальных компонентов');showSetup();return;}
+  ready=true;if(editField==='localKey')endEdit(false);show('setupBox',false);render(r);msg('');if(pending){var q=pending;pending=null;run(q.a,q.d);}
+ });
 }
+$('localSetup').onclick=provision;
+$('localKeyNav').onclick=function(){beginEdit('localKey');};
+$('localConnect').onclick=function(){var v=$('localKey').value.trim();endEdit(false);$('localKey').value='';text('localKeyNav','Ввести ключ');if(!/^[a-f0-9]{64}$/.test(v)){msg('Нужен локальный ключ из 64 шестнадцатеричных символов');return;}saveToken(v);bootstrap(true);};
+$('localFallback').onclick=function(){if(fileTv&&/^[a-f0-9]{64}$/.test(token))location.replace('http://127.0.0.1:8767/#local='+token);};
 if(tv){
- bootstrap(true);
+ var localFragment=loopback&&(location.hash||'').match(/^#local=([a-f0-9]{64})$/);
+ if(localFragment){saveToken(localFragment[1]);try{history.replaceState(null,'',location.pathname);}catch(e){location.hash='';}}
+ else token=storedToken();
+ if(!/^[a-f0-9]{64}$/.test(token)&&fileTv&&!installAttempted)provision();else bootstrap(true);
 }else{
  show('login',true);show('dash',false);show('fileBox',true);show('panel',false);
  var fragment=location.hash.match(/^#token=([a-f0-9]{32})$/);
@@ -133,7 +145,7 @@ function resume(){if(!tv||document.hidden||document.webkitHidden||busy)return;if
 document.addEventListener('visibilitychange',resume);document.addEventListener('webkitvisibilitychange',resume);document.addEventListener('webOSRelaunch',resume);
 document.addEventListener('keydown',function(e){
  var k=e.keyCode,a=document.activeElement||$('refresh');
- if(tv&&editField){if(k===461||k===27||k===9||(k===13&&editField==='profileName'&&!keyboardVisible)){endEdit(true);consume(e);return;}if(!keyboardVisible&&(k===38||k===40)){var field=editField+'Nav';endEdit(true);formMove(k,$(field));consume(e);}return;}
+ if(tv&&editField){if(k===461||k===27||k===9||(k===13&&(editField==='profileName'||editField==='localKey')&&!keyboardVisible)){endEdit(true);consume(e);return;}if(!keyboardVisible&&(k===38||k===40)){var field=editField+'Nav';endEdit(true);if(field==='localKeyNav'){if(k===40)$('localConnect').focus();}else formMove(k,$(field));consume(e);}return;}
  if((k===461||k===27)&&tv){if(!$('logBox').hidden){show('logBox',false);$('logs').focus();consume(e);return;}if(!$('panelInfo').hidden){run('panel-stop');consume(e);return;}if(!$('importBox').hidden){closeForm();consume(e);return;}if(window.PalmSystem&&window.PalmSystem.platformBack)window.PalmSystem.platformBack();else window.close();return;}
  if(tv&&k===13&&a.tagName==='BUTTON'&&!a.disabled){if(a.click)a.click();else if(a.onclick)a.onclick();consume(e);return;}
  if(document.activeElement===$('diagnostic')&&(k===38||k===40)){var log=$('diagnostic');if(k===38&&log.scrollTop===0)$('closeLogs').focus();else log.scrollTop+=k===38?-90:90;consume(e);return;}
@@ -142,7 +154,7 @@ document.addEventListener('keydown',function(e){
  if(/INPUT|TEXTAREA/.test(a.tagName))return;
  var all=(modal()||document).querySelectorAll('button,input,textarea,[tabindex]'),r=a.getBoundingClientRect(),best=null,score=Infinity;for(var i=0;i<all.length;i++){var b=all[i];if(b===a||b.disabled||b.hidden||!b.offsetWidth)continue;var q=b.getBoundingClientRect(),dx=(q.left+q.right-r.left-r.right)/2,dy=(q.top+q.bottom-r.top-r.bottom)/2,major=k===37?-dx:k===39?dx:k===38?-dy:dy,minor=k===37||k===39?Math.abs(dy):Math.abs(dx);if(major>0&&major+minor*3<score){score=major+minor*3;best=b;}}if(best){best.focus();consume(e);}
 },true);
-setInterval(function(){if(!busy&&!init&&!modal()&&(tv||token))run('status',{},true);},5000);
+setInterval(function(){if(!busy&&!init&&!modal()&&token)run('status',{},true);},5000);
 setInterval(function(){if(expires){var left=Math.ceil((expires-Date.now())/1000);if(left<=0){expires=0;show('panelInfo',false);$('panel').focus();msg('Время доступа к веб-панели истекло');}else text('panelTimer','Доступ ещё '+time(left));}},1000);
 if(tv)$('refresh').focus();
 }());

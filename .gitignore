@@ -20,3 +20,10 @@
 .env
 .env.*
 __pycache__/
+
+# Per-device local API capability and process state
+local-token
+local-token.new
+local-supervisor.pid
+local-supervisor.lock
+local-api.log

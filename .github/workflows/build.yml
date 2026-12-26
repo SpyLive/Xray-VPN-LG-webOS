@@ -24,7 +24,7 @@ jobs:
         run: |
           set -eu
           find app backend -name '*.js' -print0 | xargs -0 -r -n1 node --check
-          for script in build.sh scripts/fetch-core.sh backend/control backend/install.sh backend/payload/xray-vpn; do
+          for script in build.sh scripts/fetch-core.sh backend/control backend/local-service backend/install.sh backend/payload/xray-vpn; do
             sh -n "$script"
           done
           node tests/model.test.js
@@ -33,6 +33,9 @@ jobs:
           node tests/ui-mock.test.js
           node tests/ui-async.test.js
           node tests/ui-recovery.test.js
+          node tests/ui-provision.test.js
+          node tests/local-api.test.js
+          node tests/install-upgrade.test.js
           sh tests/panel-test.sh
           node tests/panel-controller.test.js
       - name: Download exact upstream Xray ARMv7
