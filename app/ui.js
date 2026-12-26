@@ -1,6 +1,6 @@
 (function(){
 'use strict';
-var loopback=location.protocol==='http:'&&location.hostname==='127.0.0.1'&&location.port==='8767',fileTv=location.protocol==='file:'||(!/^https?:$/.test(location.protocol)&&!!(window.PalmSystem||window.PalmServiceBridge)),tv=fileTv||loopback,token='',busy=false,state={},bridge=null,ready=false,manageMode=false,editField='',keyboardVisible=false,selected='',editing='',sig='',last=null,expires=0,init=false,inflight='',pending=null,installAttempted=false;
+var tv=location.protocol==='http:'&&location.hostname==='127.0.0.1'&&location.port==='8767',token='',busy=false,state={},ready=false,manageMode=false,editField='',keyboardVisible=false,selected='',editing='',sig='',last=null,expires=0,inflight='',pending=null;
 var $=function(id){return document.getElementById(id);};
 function text(id,v){$(id).textContent=v===undefined?'—':String(v);}
 function show(id,on){$(id).hidden=!on;}
@@ -8,16 +8,10 @@ function msg(s){text('message',s);show('message',!!s);if(!$('importBox').hidden)
 function modal(){var ids=['logBox','panelInfo','importBox'];for(var i=0;i<ids.length;i++)if(!$(ids[i]).hidden)return $(ids[i]);return null;}
 function showModal(id){['logBox','panelInfo','importBox'].forEach(function(n){show(n,n===id);});}
 
-function ipc(command,cb,timeout){
- var done=false,timer,local,finish=function(e,r){if(done)return;done=true;clearTimeout(timer);if(bridge===local)bridge=null;cb(e,r);};
- timer=setTimeout(function(){if(done)return;done=true;clearTimeout(timer);if(bridge===local)bridge=null;try{if(local&&local.cancel)local.cancel();}catch(e){}cb('Homebrew IPC не отвечает. Нажмите Обновить.');},timeout||120000);
- try{local=new window.PalmServiceBridge();bridge=local;local.onservicecallback=function(raw){var r;try{r=JSON.parse(raw);}catch(e){finish('Некорректный ответ IPC');return;}if(!r.returnValue){finish('Ошибка Homebrew IPC');return;}finish(null,r.stdoutString||'');};
- local.call('luna://org.webosbrew.hbchannel.service/exec',JSON.stringify({command:command}));}catch(e){finish('Homebrew IPC недоступен');}
-}
 function req(action,data,cb){
  var x=new XMLHttpRequest(),done=false,finish=function(e,r){if(done)return;done=true;cb(e,r);};
  try{
- x.open('POST',fileTv?'http://127.0.0.1:8767/api':'/api',true);x.timeout=action==='status'?8000:180000;
+ x.open('POST','/api',true);x.timeout=action==='status'?8000:180000;
  x.setRequestHeader('Content-Type','application/json');x.setRequestHeader('X-Xray-Token',token);
  x.onreadystatechange=function(){if(x.readyState!==4)return;var r;try{r=JSON.parse(x.responseText);}catch(e){finish(tv?'Локальный API недоступен':'Нет ответа панели');return;}finish(x.status===200?null:r.error||'Ошибка доступа',r);};
  x.onerror=function(){finish(tv?'Нет соединения с локальным API':'Нет соединения с панелью');};x.ontimeout=function(){finish('Тайм-аут. Проверьте статус перед повтором команды.');};x.send(JSON.stringify({action:action,data:data||{}}));
@@ -41,14 +35,14 @@ function render(r){
  var signature=JSON.stringify(profiles);if(signature!==sig){sig=signature;var parent=$('profiles'),focused=document.activeElement&&document.activeElement.profileId,restore=null;while(parent.firstChild)parent.removeChild(parent.firstChild);profiles.forEach(function(p){var b=document.createElement('button');b.profileId=p.id;b.profileName=p.name;b.onfocus=function(){choose(p.id);};b.onclick=function(){choose(p.id);if(!manageMode&&p.id!==state.active)run('activate',{id:p.id});};parent.appendChild(b);if(focused===p.id)restore=b;});if(restore)restore.focus();}syncProfiles();
 }
 function drawQR(rows){var c=$('qr'),ctx=c.getContext('2d'),n=rows.length,scale=Math.floor(c.width/(n+8)),offset=Math.floor((c.width-n*scale)/2);ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='#111';for(var y=0;y<n;y++)for(var x=0;x<n;x++)if(rows[y].charAt(x)==='1')ctx.fillRect(offset+x*scale,offset+y*scale,scale,scale);}
-function fieldLabel(id){var v=$(id).value||'';text(id+'Nav',id==='profileName'?(v||'Введите название'):(v?'Введено '+v.length+' символов':id==='localKey'?'Ввести ключ':'Введите ссылку или JSON'));}
+function fieldLabel(id){var v=$(id).value||'';text(id+'Nav',id==='profileName'?(v||'Введите название'):(v?'Введено '+v.length+' символов':'Введите ссылку или JSON'));}
 function endEdit(focus){if(!editField)return;var id=editField;editField='';keyboardVisible=false;fieldLabel(id);show(id,false);show(id+'Nav',true);if(focus)$(id+'Nav').focus();if($(id).blur)$(id).blur();}
 function beginEdit(id){endEdit(false);editField=id;show(id+'Nav',false);show(id,true);$(id).focus();}
 function openForm(id){showModal('importBox');text('formMessage','');show('formHint',tv);['profileName','profileData'].forEach(function(n){fieldLabel(n);show(n+'Nav',tv);show(n,!tv);});$(id+(tv?'Nav':'')).focus();}
 function closeForm(){endEdit(false);show('importBox',false);$('profileData').value='';$('profileName').value='';editing='';$('add').focus();}
-function login(code){token=code;show('login',false);show('dash',true);run('status');}
+function login(code){if(tv){if(!/^[a-f0-9]{64}$/.test(code)){showLogin('Нужен ключ из 64 символов');return;}saveToken(code);bootstrap();return;}token=code;show('login',false);show('dash',true);run('status');}
 function run(a,d,quiet){
- if(tv&&!ready&&!busy){if(a==='status')bootstrap(!quiet);else msg('Сначала восстановите связь с локальным API: Обновить');return;}
+ if(tv&&!ready&&!busy){if(a==='status')bootstrap();else msg('Сначала восстановите связь с локальным API: Обновить');return;}
  if(busy){
   if(quiet)return;
   if(inflight==='status'&&!pending){pending={a:a,d:d||{}};msg('Команда в очереди…');}
@@ -65,7 +59,7 @@ function run(a,d,quiet){
  req(a,d||{},function(err,r){
   busy=false;inflight='';
   try{
-  if(err||!r||r.error){var e=err||(r&&r.error)||'Нет ответа';msg(e);if(a==='logs')text('diagnostic',e);if(a==='panel-start'||a==='panel-stop')text('panelError',e);if(a==='status'){if(tv){ready=false;text('state','Нет связи с локальным API');$('lamp').className='';showSetup();}else text('state','Ошибка получения статуса');if(!tv&&e==='Неверный код'){token='';show('login',true);show('dash',false);text('loginError',e);}}return;}
+  if(err||!r||r.error){var e=err||(r&&r.error)||'Нет ответа';msg(e);if(a==='logs')text('diagnostic',e);if(a==='panel-start'||a==='panel-stop')text('panelError',e);if(a==='status'){if(tv){ready=false;text('state','Нет связи с локальным API');$('lamp').className='';if(e==='Неверный локальный ключ')showLogin(e);}else text('state','Ошибка получения статуса');if(!tv&&e==='Неверный код'){token='';show('login',true);show('dash',false);text('loginError',e);}}return;}
   if(!quiet)msg(r.message||'Готово');
   if(a==='status'){render(r);return;}
   if(a==='logs'){text('diagnostic',r.logs||'Журнал пока пуст');$('diagnostic').scrollTop=0;$('diagnostic').focus();return;}
@@ -80,7 +74,7 @@ function run(a,d,quiet){
   }finally{if(pending){var q=pending;pending=null;run(q.a,q.d);}}
  });
 }
-$('refresh').onclick=function(){if(tv&&!ready&&!busy)bootstrap(true);else run('status');};$('toggle').onclick=function(){run('toggle-vpn');};$('restart').onclick=function(){run('restart');};$('auto').onclick=function(){run('toggle-auto');};$('notify').onclick=function(){run('notifications');};$('logs').onclick=function(){run('logs');};$('closeLogs').onclick=function(){show('logBox',false);$('logs').focus();};$('panel').onclick=function(){run('panel-start');};$('panelStop').onclick=function(){run('panel-stop');};
+$('refresh').onclick=function(){if(tv&&!ready&&!busy)bootstrap();else run('status');};$('toggle').onclick=function(){run('toggle-vpn');};$('restart').onclick=function(){run('restart');};$('auto').onclick=function(){run('toggle-auto');};$('notify').onclick=function(){run('notifications');};$('logs').onclick=function(){run('logs');};$('closeLogs').onclick=function(){show('logBox',false);$('logs').focus();};$('panel').onclick=function(){run('panel-start');};$('panelStop').onclick=function(){run('panel-stop');};
 $('add').onclick=function(){editing='';text('formTitle','Импорт профиля');$('profileName').value='';$('profileData').value='';openForm('profileName');};
 $('manageMode').onclick=function(){manageMode=!manageMode;this.setAttribute('aria-pressed',String(manageMode));text('manageMode',manageMode?'Выбор для правки: вкл.':'Выбор для правки');};$('profileNameNav').onclick=function(){beginEdit('profileName');};$('profileDataNav').onclick=function(){beginEdit('profileData');};$('activate').onclick=function(){if(selected&&selected!==state.active)run('activate',{id:selected});};$('rename').onclick=function(){var n=prompt('Новое название',name());if(n)run('rename',{id:selected,name:n});};$('edit').onclick=function(){run('export',{id:selected,edit:true});};$('remove').onclick=function(){if(confirm('Удалить '+name()+'?'))run('delete',{id:selected});};$('export').onclick=function(){run('export',{id:selected});};
 $('import').onclick=function(){run(editing?'edit':'import',{id:editing,name:$('profileName').value,value:$('profileData').value});};$('cancel').onclick=closeForm;
@@ -91,41 +85,24 @@ function saveToken(v){
  try{window.localStorage.setItem('xray-local-token-v1',v);}catch(e){}
 }
 function storedToken(){try{return window.localStorage.getItem('xray-local-token-v1')||'';}catch(e){return '';}}
-function showSetup(){
- show('setupBox',true);if(editField!=='localKey'){show('localKey',false);show('localKeyNav',true);}show('localSetup',fileTv);show('localFallback',fileTv&&/^[a-f0-9]{64}$/.test(token));
+function showLogin(error){
+ token='';ready=false;show('login',true);show('dash',false);text('loginTitle',tv?'Локальный ключ (из SSH)':'Вход в панель');text('loginError',error||'');$('token').focus();
 }
-function provision(){
- if(busy||!fileTv)return;
- busy=true;init=true;inflight='install';installAttempted=true;msg('Установка или восстановление локального API…');
- ipc('/bin/sh /media/developer/apps/usr/palm/applications/org.xrayvpn.lg/backend/install.sh && cat /media/developer/xray-vpn/ui/local-token',function(e,s){
-  busy=false;init=false;inflight='';
-  var key=!e&&s.match(/(?:^|\n)([a-f0-9]{64})(?:\r?\n|$)/);
-  if(e||s.indexOf('UI_READY')<0||!key){ready=false;pending=null;text('state','Локальный API не настроен');msg(e||'Установка не подтверждена');showSetup();return;}
-  saveToken(key[1]);bootstrap(false);
- },120000);
-}
-function bootstrap(explicit){
+function bootstrap(){
  if(busy)return;
- if(!/^[a-f0-9]{64}$/.test(token)){
-  ready=false;text('state','Локальный API не настроен');showSetup();msg('Выполните настройку API или введите ключ.');return;
- }
- init=true;busy=true;inflight='status';
- if(!ready)msg('Проверка локального API…');
+ if(!/^[a-f0-9]{64}$/.test(token)){showLogin('Введите ключ или закройте и снова откройте приложение.');return;}
+ busy=true;inflight='status';msg('Проверка локального API…');
  req('status',{},function(e,r){
-  busy=false;init=false;inflight='';
-  if(e||!r||!r.state||r.apiVersion!=='1.1.0'){ready=false;pending=null;text('state','Нет связи с локальным API');$('lamp').className='';msg(e||'Требуется обновление локальных компонентов');showSetup();return;}
-  ready=true;if(editField==='localKey')endEdit(false);show('setupBox',false);render(r);msg('');if(pending){var q=pending;pending=null;run(q.a,q.d);}
+  busy=false;inflight='';
+  if(e||!r||!r.state||r.apiVersion!=='1.1.1'){ready=false;pending=null;text('state','Нет связи с локальным API');$('lamp').className='';msg(e||'Требуется обновление локальных компонентов');if(e==='Неверный локальный ключ')showLogin(e);return;}
+  ready=true;show('login',false);show('dash',true);render(r);msg('');if(pending){var q=pending;pending=null;run(q.a,q.d);}
  });
 }
-$('localSetup').onclick=provision;
-$('localKeyNav').onclick=function(){beginEdit('localKey');};
-$('localConnect').onclick=function(){var v=$('localKey').value.trim();endEdit(false);$('localKey').value='';text('localKeyNav','Ввести ключ');if(!/^[a-f0-9]{64}$/.test(v)){msg('Нужен локальный ключ из 64 шестнадцатеричных символов');return;}saveToken(v);bootstrap(true);};
-$('localFallback').onclick=function(){if(fileTv&&/^[a-f0-9]{64}$/.test(token))location.replace('http://127.0.0.1:8767/#local='+token);};
 if(tv){
- var localFragment=loopback&&(location.hash||'').match(/^#local=([a-f0-9]{64})$/);
+ var localFragment=(location.hash||'').match(/^#local=([a-f0-9]{64})$/);
  if(localFragment){saveToken(localFragment[1]);try{history.replaceState(null,'',location.pathname);}catch(e){location.hash='';}}
  else token=storedToken();
- if(!/^[a-f0-9]{64}$/.test(token)&&fileTv&&!installAttempted)provision();else bootstrap(true);
+ bootstrap();
 }else{
  show('login',true);show('dash',false);show('fileBox',true);show('panel',false);
  var fragment=location.hash.match(/^#token=([a-f0-9]{32})$/);
@@ -141,11 +118,11 @@ function formMove(k,a){
  if(target)$(target).focus();
 }
 document.addEventListener('keyboardStateChange',function(e){if(!tv||!editField)return;keyboardVisible=!!(e.detail&&e.detail.visibility);if(!keyboardVisible)endEdit(true);});
-function resume(){if(!tv||document.hidden||document.webkitHidden||busy)return;if(ready)run('status',{},true);else bootstrap(false);}
+function resume(){if(!tv||document.hidden||document.webkitHidden||busy)return;if(ready)run('status',{},true);else bootstrap();}
 document.addEventListener('visibilitychange',resume);document.addEventListener('webkitvisibilitychange',resume);document.addEventListener('webOSRelaunch',resume);
 document.addEventListener('keydown',function(e){
  var k=e.keyCode,a=document.activeElement||$('refresh');
- if(tv&&editField){if(k===461||k===27||k===9||(k===13&&(editField==='profileName'||editField==='localKey')&&!keyboardVisible)){endEdit(true);consume(e);return;}if(!keyboardVisible&&(k===38||k===40)){var field=editField+'Nav';endEdit(true);if(field==='localKeyNav'){if(k===40)$('localConnect').focus();}else formMove(k,$(field));consume(e);}return;}
+ if(tv&&editField){if(k===461||k===27||k===9||(k===13&&editField==='profileName'&&!keyboardVisible)){endEdit(true);consume(e);return;}if(!keyboardVisible&&(k===38||k===40)){var field=editField+'Nav';endEdit(true);formMove(k,$(field));consume(e);}return;}
  if((k===461||k===27)&&tv){if(!$('logBox').hidden){show('logBox',false);$('logs').focus();consume(e);return;}if(!$('panelInfo').hidden){run('panel-stop');consume(e);return;}if(!$('importBox').hidden){closeForm();consume(e);return;}if(window.PalmSystem&&window.PalmSystem.platformBack)window.PalmSystem.platformBack();else window.close();return;}
  if(tv&&k===13&&a.tagName==='BUTTON'&&!a.disabled){if(a.click)a.click();else if(a.onclick)a.onclick();consume(e);return;}
  if(document.activeElement===$('diagnostic')&&(k===38||k===40)){var log=$('diagnostic');if(k===38&&log.scrollTop===0)$('closeLogs').focus();else log.scrollTop+=k===38?-90:90;consume(e);return;}
@@ -154,7 +131,7 @@ document.addEventListener('keydown',function(e){
  if(/INPUT|TEXTAREA/.test(a.tagName))return;
  var all=(modal()||document).querySelectorAll('button,input,textarea,[tabindex]'),r=a.getBoundingClientRect(),best=null,score=Infinity;for(var i=0;i<all.length;i++){var b=all[i];if(b===a||b.disabled||b.hidden||!b.offsetWidth)continue;var q=b.getBoundingClientRect(),dx=(q.left+q.right-r.left-r.right)/2,dy=(q.top+q.bottom-r.top-r.bottom)/2,major=k===37?-dx:k===39?dx:k===38?-dy:dy,minor=k===37||k===39?Math.abs(dy):Math.abs(dx);if(major>0&&major+minor*3<score){score=major+minor*3;best=b;}}if(best){best.focus();consume(e);}
 },true);
-setInterval(function(){if(!busy&&!init&&!modal()&&token)run('status',{},true);},5000);
+setInterval(function(){if(!busy&&!modal()&&token)run('status',{},true);},5000);
 setInterval(function(){if(expires){var left=Math.ceil((expires-Date.now())/1000);if(left<=0){expires=0;show('panelInfo',false);$('panel').focus();msg('Время доступа к веб-панели истекло');}else text('panelTimer','Доступ ещё '+time(left));}},1000);
-if(tv)$('refresh').focus();
+if(tv&&$('login').hidden)$('refresh').focus();
 }());

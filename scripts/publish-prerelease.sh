@@ -12,7 +12,7 @@ if [[ "$GITHUB_REF_TYPE" == tag ]]; then
     [[ "$GITHUB_REF_NAME" == "$tag" ]]
     git merge-base --is-ancestor HEAD origin/main
 elif [[ "$GITHUB_REF_TYPE" == branch ]]; then
-    [[ "$GITHUB_REF_NAME" == release/v* ]]
+    [[ "$GITHUB_REF_NAME" == main ]]
 else
     exit 1
 fi
@@ -21,7 +21,13 @@ python3 tests/homebrew-catalog-test.py "dist/$ipk" dist/repo.json
 
 # Never overwrite a release/version. A rerun may resume a draft for the SAME commit.
 if gh release view "$tag" -R "$repo" --json isDraft,isPrerelease >/tmp/xray-release.json 2>/dev/null; then
-    test "$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+    existing_sha=$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)
+    if [[ "$existing_sha" != "$GITHUB_SHA" ]]; then
+        if [[ "$GITHUB_REF_TYPE" == branch ]] && git merge-base --is-ancestor "$existing_sha" HEAD; then
+            echo "Version $tag already published; bump app version for a new release"; exit 0
+        fi
+        exit 1
+    fi
     jq -e '.isPrerelease == true' /tmp/xray-release.json
 else
     opts=()
@@ -51,7 +57,7 @@ done
 
 # Raw GitHub feed avoids release redirect/CORS for Homebrew's catalog request.
 # Release assets remain version-pinned; only the testing catalog moves.
-feed=homebrew-testing
+for feed in homebrew homebrew-testing; do
 if ! gh api "repos/$repo/git/ref/heads/$feed" >/dev/null 2>&1; then
     gh api -X POST "repos/$repo/git/refs" -f ref="refs/heads/$feed" -f sha="$GITHUB_SHA" >/dev/null
 fi
@@ -68,10 +74,10 @@ PY
 else
     oldsha=""
 fi
-python3 - "$version" "$oldsha" <<'PY' > /tmp/xray-feed-put.json
+python3 - "$version" "$oldsha" "$feed" <<'PY' > /tmp/xray-feed-put.json
 import base64,json,sys
-v,sha=sys.argv[1:]
-obj={'message':'Update Homebrew testing catalog to '+v,'branch':'homebrew-testing',
+v,sha,feed=sys.argv[1:]
+obj={'message':'Update Homebrew catalog to '+v,'branch':feed,
      'content':base64.b64encode(open('dist/repo.json','rb').read()).decode()}
 if sha: obj['sha']=sha
 print(json.dumps(obj))
@@ -86,4 +92,5 @@ for attempt in {1..12}; do
     [[ "$attempt" != 12 ]] || exit 1
     sleep 5
 done
-printf 'Published prerelease %s with public IPK and Homebrew testing catalog\n' "$tag"
+done
+printf 'Published prerelease %s with public IPK and Homebrew main and testing catalogs\n' "$tag"

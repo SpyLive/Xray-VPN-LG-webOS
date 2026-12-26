@@ -1,7 +1,7 @@
 'use strict';
 // Local privileged API, separate from the temporary LAN HTTPS panel.
 var http=require('http'),fs=require('fs'),cp=require('child_process');
-var D='/media/developer/xray-vpn/ui',HOST='127.0.0.1',PORT=8767,ORIGIN='http://127.0.0.1:8767',VERSION='1.1.0';
+var D='/media/developer/xray-vpn/ui',HOST='127.0.0.1',PORT=8767,ORIGIN='http://127.0.0.1:8767',VERSION='1.1.1';
 var token=fs.readFileSync(D+'/local-token','utf8').trim();
 if(!/^[a-f0-9]{64}$/.test(token))throw Error('Local token missing or invalid');
 var busy=false,actions=['status','start','stop','restart','enable','disable','notifications','logs','activate','import','edit','rename','delete','export','panel-start','panel-stop'];
@@ -34,16 +34,12 @@ function execute(j,res){
 var server=http.createServer(function(req,res){
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'");
  var origin=req.headers.origin;
- if(req.connection.remoteAddress!==HOST||req.headers.host!==HOST+':'+PORT||(origin!==undefined&&origin!=='null'&&origin!==ORIGIN)){send(res,403,{error:'Доступ запрещён'});return;}
- // Packaged file:// apps typically send Origin: null; a random token is still
- // mandatory. Do not allow arbitrary origins, credentials, or wildcard CORS.
- if(origin!==undefined){res.setHeader('Access-Control-Allow-Origin',origin);res.setHeader('Vary','Origin');}
- if(req.method==='OPTIONS'&&req.url==='/api'){
-  if(req.headers['access-control-request-method']!=='POST'){send(res,403,{error:'Доступ запрещён'});return;}
-  var h=(req.headers['access-control-request-headers']||'').toLowerCase().split(',');
-  for(var i=0;i<h.length;i++)if(h[i].trim()&&['content-type','x-xray-token'].indexOf(h[i].trim())<0){send(res,403,{error:'Доступ запрещён'});return;}
-  res.writeHead(204,{'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'Content-Type, X-Xray-Token','Access-Control-Max-Age':'300'});res.end();return;
+ if(req.connection.remoteAddress!==HOST||req.headers.host!==HOST+':'+PORT){send(res,403,{error:'Доступ запрещён'});return;}
+ // Public, inert version probe: no data, no token, no CORS required.
+ if(req.method==='GET'&&req.url==='/ready-1.1.1.png'){
+  var probe=fs.createReadStream(D+'/www/icon.png');probe.on('error',function(){if(!res.headersSent)send(res,404,{error:'Не найдено'});else res.end();});probe.on('open',function(){res.writeHead(200,{'Content-Type':'image/png'});probe.pipe(res);});return;
  }
+ if(origin!==undefined&&origin!==ORIGIN){send(res,403,{error:'Доступ запрещён'});return;}
  var assets={'/':'index.html','/style.css':'style.css','/ui.js':'ui.js','/icon.png':'icon.png'};
  if(req.method==='GET'&&Object.prototype.hasOwnProperty.call(assets,req.url)){
   var f=assets[req.url],types={html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',js:'application/javascript; charset=utf-8',png:'image/png'};

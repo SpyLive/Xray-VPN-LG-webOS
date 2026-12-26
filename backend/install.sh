@@ -26,7 +26,7 @@ ensure_api(){
 # One update per installed release. Do not restart the tunnel on every launch.
 exec 8>"$D/install.lock"
 /usr/bin/flock -w 60 8
-if [ "$(cat "$D/release" 2>/dev/null)" = 1.1.0 ] && [ -x "$B/bin/xray" ] && [ -x "$D/control" ] && [ -x "$D/local-service" ] && [ -s "$D/local-api.js" ]; then ensure_api; echo UI_READY; exit 0; fi
+if [ "$(cat "$D/release" 2>/dev/null)" = 1.1.1 ] && [ -x "$B/bin/xray" ] && [ -x "$D/control" ] && [ -x "$D/local-service" ] && [ -s "$D/local-api.js" ]; then ensure_api; echo UI_READY; exit 0; fi
 if [ ! -x "$B/bin/xray" ]; then
     [ -s "$APP/backend/payload/xray" ] || { echo 'Missing ARMv7 Xray 26.10.21; install full package or supply existing binary'; exit 1; }
     echo "8a61913315449f3eca8ba0e8e7e4a3c36d764f42f8b7ebd62df7ea60de6d5d05  $APP/backend/payload/xray" | sha256sum -c - >/dev/null || { echo "Core checksum mismatch"; exit 1; }
@@ -52,7 +52,7 @@ exec 7>"$D/control.lock"
 /usr/bin/flock -w 60 7
 WAS=0
 KEEP=0
-if { [ "$(cat "$D/release" 2>/dev/null)" = 1.0.2 ] || [ "$(cat "$D/release" 2>/dev/null)" = 1.0.3 ] || [ "$(cat "$D/release" 2>/dev/null)" = 1.0.4 ] || [ "$(cat "$D/release" 2>/dev/null)" = 1.1.0 ]; } && cmp -s "$APP/backend/payload/xray-vpn" "$B/bin/xray-vpn"; then KEEP=1; fi
+if { [ "$(cat "$D/release" 2>/dev/null)" = 1.0.2 ] || [ "$(cat "$D/release" 2>/dev/null)" = 1.0.3 ] || [ "$(cat "$D/release" 2>/dev/null)" = 1.0.4 ] || [ "$(cat "$D/release" 2>/dev/null)" = 1.1.0 ] || [ "$(cat "$D/release" 2>/dev/null)" = 1.1.1 ]; } && cmp -s "$APP/backend/payload/xray-vpn" "$B/bin/xray-vpn"; then KEEP=1; fi
 [ ! -f "$B/state/enabled" ] || WAS=1
 if [ "$KEEP" = 0 ] && [ -x "$B/bin/xray-vpn" ]; then
     [ -e "$B/bin/xray-vpn.pre-1.2.0" ] || cp -p "$B/bin/xray-vpn" "$B/bin/xray-vpn.pre-1.2.0"
@@ -78,5 +78,5 @@ if [ "$KEEP" = 0 ] && [ "$WAS" = 1 ]; then
     "$B/bin/xray-vpn" start 7>&- 8>&- >/dev/null
 fi
 ensure_api
-printf '%s\n' 1.1.0 > "$D/release"
+printf '%s\n' 1.1.1 > "$D/release"
 echo UI_READY

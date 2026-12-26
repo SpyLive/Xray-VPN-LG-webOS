@@ -17,20 +17,22 @@ function request(action,opt){
 async function waitReady(){for(var i=0;i<60;i++){try{var r=await request('status');if(r.code===200)return r;}catch(e){}await delay(200);}throw Error('API did not start');}
 function children(){var p=Number(fs.readFileSync(tmp+'/local-supervisor.pid','utf8').trim());return cp.execFileSync('ps',['-eo','pid=,ppid=,args='],{encoding:'utf8'}).split('\n').map(function(l){return l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);}).filter(function(m){return m&&Number(m[2])===p&&m[3].indexOf(tmp+'/local-api.js')>=0;}).map(function(m){return Number(m[1]);});}
 async function main(){
- fs.writeFileSync(tmp+'/local-token',key+'\n',{mode:384});fs.mkdirSync(tmp+'/www');fs.writeFileSync(tmp+'/www/index.html','test UI');
+ fs.writeFileSync(tmp+'/local-token',key+'\n',{mode:384});fs.mkdirSync(tmp+'/www');fs.writeFileSync(tmp+'/www/index.html','test UI');fs.copyFileSync(path.join(__dirname,'../app/icon.png'),tmp+'/www/icon.png');
  fs.writeFileSync(tmp+'/local-api.js',fs.readFileSync(src+'/local-api.js','utf8').replace("D='/media/developer/xray-vpn/ui'","D="+JSON.stringify(tmp)));
  fs.writeFileSync(service,fs.readFileSync(src+'/local-service','utf8').replace('D=/media/developer/xray-vpn/ui','D='+tmp).replace('NODE=/usr/bin/node','NODE='+process.execPath),{mode:448});
  fs.writeFileSync(tmp+'/control','#!/bin/sh\nexec '+process.execPath+' '+tmp+'/mock.js "$@"\n',{mode:448});
  fs.writeFileSync(tmp+'/mock.js',"var fs=require('fs'),a=process.argv[2];var d=fs.readFileSync(0,'utf8');fs.appendFileSync("+JSON.stringify(tmp+'/calls')+",a+'\\n');if(a==='restart')setTimeout(function(){console.log(JSON.stringify({message:'done'}));},700);else console.log(JSON.stringify({state:'CONNECTED',action:a,data:d}));");
- assert.equal(run('start').status,0);var r=await waitReady();assert.equal(JSON.parse(r.body).apiVersion,'1.1.0');
+ assert.equal(run('start').status,0);var r=await waitReady();assert.equal(JSON.parse(r.body).apiVersion,'1.1.1');
  assert.equal(run('start').status,0);await delay(200);assert.equal(run('status').status,0);
  assert.equal((await request('status',{noToken:true})).code,401);
  assert.equal((await request('status',{headers:{'X-Xray-Token':'wrong'}})).code,401);
  assert.equal((await request('status',{headers:{Origin:'https://evil.example'}})).code,403);
  assert.equal((await request('status',{headers:{Host:'evil.example:8767'}})).code,403);
- assert.equal((await request('status',{headers:{Origin:'null'}})).headers['access-control-allow-origin'],'null');
- assert.equal((await request('status',{method:'OPTIONS',headers:{Origin:'null','Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type, x-xray-token'},noToken:true,body:''})).code,204);
- assert.equal((await request('status',{method:'OPTIONS',headers:{Origin:'null','Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'authorization'},body:''})).code,403);
+ assert.equal((await request('status',{headers:{Origin:'null'}})).code,403);
+ assert.equal((await request('status',{headers:{Origin:'http://127.0.0.1:8767'}})).code,200);
+ assert.equal((await request('status',{method:'OPTIONS',headers:{Origin:'null','Access-Control-Request-Method':'POST'},noToken:true,body:''})).code,403);
+ assert.equal((await request('status',{path:'/ready-1.1.1.png',method:'GET',headers:{Origin:'null'},noToken:true,body:''})).code,200);
+ assert.equal((await request('status',{path:'/ready-1.1.0.png',method:'GET',noToken:true,body:''})).code,404);
  assert.equal((await request('exec',{data:{command:'id'}})).code,400);
  assert.equal((await request('activate',{data:{id:';id'}})).code,400);
  assert.equal((await request('status',{body:'null'})).code,400);

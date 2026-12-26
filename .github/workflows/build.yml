@@ -38,6 +38,18 @@ jobs:
           node tests/install-upgrade.test.js
           sh tests/panel-test.sh
           node tests/panel-controller.test.js
+      - name: Legacy Node.js 0.12.2
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '0.12.2'
+      - name: Legacy syntax and launcher/UI tests
+        run: |
+          set -eu
+          node -v
+          find app backend -name '*.js' -print0 | xargs -0 -r -n1 node -e 'new (require("vm").Script)(require("fs").readFileSync(process.argv[1],"utf8"))'
+          node tests/ui-provision.test.js
+          node tests/ui-mock.test.js
+          node tests/ui-recovery.test.js
       - name: Download exact upstream Xray ARMv7
         run: sh scripts/fetch-core.sh
       - name: Build and inspect IPK
@@ -67,12 +79,12 @@ jobs:
           if-no-files-found: error
           retention-days: 30
   release:
-    if: github.repository == 'SpyLive/Xray-VPN-LG-webOS' && github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/heads/release/v'))
+    if: github.repository == 'SpyLive/Xray-VPN-LG-webOS' && github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency:
-      group: homebrew-testing-release
+      group: homebrew-main-release
       cancel-in-progress: false
     permissions:
       contents: write
@@ -87,7 +99,7 @@ jobs:
         with:
           name: xray-vpn-webos-ipk
           path: dist
-      - name: Publish and verify test prerelease, then update catalog
+      - name: Publish main prerelease and verify catalogs
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/publish-prerelease.sh

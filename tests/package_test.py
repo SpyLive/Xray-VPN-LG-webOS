@@ -28,7 +28,9 @@ with tarfile.open(fileobj=io.BytesIO(parts['data.tar.gz']),mode='r:gz') as t:
  assert t.getmember(app+'backend/payload/xray').mode==0o700
  assert t.getmember(app+'backend/local-service').mode==0o755
  assert t.getmember(app+'backend/local-api.js').isfile()
- assert json.load(t.extractfile(app+'appinfo.json'))['version']==version
+ info=json.load(t.extractfile(app+'appinfo.json')); assert info['version']==version and info['main']=='launcher.html'
+ assert b'id="dash"' not in t.extractfile(app+'launcher.html').read()
+ assert b'PalmServiceBridge' not in t.extractfile(app+'ui.js').read()
  assert json.load(t.extractfile('usr/palm/packages/org.xrayvpn.lg/packageinfo.json'))['version']==version
  for n in t.getnames():
   assert not any(n.endswith(x) for x in ('client.json','local-token','panel-auth.json','tls.key','original.json'))

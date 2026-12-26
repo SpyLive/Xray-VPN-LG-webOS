@@ -1,17 +1,20 @@
 'use strict';
-var fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('path');
-var dir=path.join(__dirname,'../app'),html=fs.readFileSync(dir+'/index.html','utf8'),nodes={},commands=[],focus;
-function element(id){return {id:id,tagName:'BUTTON',children:[],textContent:'',offsetWidth:100,hidden:false,focus:function(){focus=this;},appendChild:function(n){this.children.push(n);this.firstChild=this.children[0];},removeChild:function(){this.children.shift();this.firstChild=this.children[0];},getBoundingClientRect:function(){return {left:0,right:100,top:0,bottom:100};}};}
-html.replace(/id="([^"]+)"/g,function(_,id){nodes[id]=element(id);});
-var mockStatus={apiVersion:'1.1.0',state:'CONNECTED',desired:true,domain:'example.org',endpoint:'192.0.2.1:443',publicIP:'203.0.113.1',autostart:true,rx:51200,tx:1024,ramKB:17600,profiles:[{id:'original',name:'Текущий профиль'}],active:'original'};
-var document={getElementById:function(id){return nodes[id];},createElement:function(){return element('profile');},addEventListener:function(){},querySelectorAll:function(){return [];}};
-var m=require('./local-xhr-mock'),stored='',ipcCalls=0,win={localStorage:{getItem:function(){return stored;},setItem:function(k,v){stored=v;}},PalmServiceBridge:function(){this.call=function(uri,data){ipcCalls++;assert.ok(JSON.parse(data).command.indexOf('/backend/install.sh && cat /media/developer/xray-vpn/ui/local-token')>=0);this.onservicecallback(JSON.stringify({returnValue:true,stdoutString:'UI_READY\n'+m.KEY+'\n'}));};}},context={location:{protocol:'file:'},document:document,window:win,XMLHttpRequest:m.make(commands,[],mockStatus),setTimeout:function(){return 1;},clearTimeout:function(){},setInterval:function(){},confirm:function(){return true;}};
-vm.runInNewContext(fs.readFileSync(dir+'/ui.js','utf8'),context);
-assert.equal(nodes.state.textContent,'VPN подключён');
-assert.equal(nodes.profiles.children[0].textContent,'Текущий профиль ✓');
-assert.equal(nodes.toggle.textContent,'Отключить VPN');
-assert.equal(nodes.rx.textContent,'50.0 КиБ');
-nodes.toggle.onclick();
-assert.deepEqual(commands,['status','stop']);
-assert.equal(focus.id,'refresh');
-assert.equal(ipcCalls,1);assert.equal(stored,m.KEY);vm.runInNewContext(fs.readFileSync(dir+'/ui.js','utf8'),context);assert.equal(ipcCalls,1);console.log('PASS: one-time fixed IPC provisioning, key persistence, no IPC after relaunch');
+// Mock launcher only: no dashboard, no XHR or IPC on healthy restarts.
+var fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('path'),KEY=require('./local-xhr-mock').KEY;
+var dir=path.join(__dirname,'../app'),html=fs.readFileSync(dir+'/launcher.html','utf8'),code=fs.readFileSync(dir+'/launcher.js','utf8');
+function launch(saved,healthy,ipcOK){
+ var nodes={},calls=0,redirect='',images=[],timers=[],storage=saved,focus;
+ html.replace(/id="([^"]+)"/g,function(_,id){nodes[id]={id:id,hidden:id==='recovery',value:'',focus:function(){focus=id;}};});
+ var ctx={document:{getElementById:function(id){return nodes[id];},addEventListener:function(){}},window:{localStorage:{getItem:function(){return storage;},setItem:function(k,v){storage=v;}},PalmServiceBridge:function(){this.call=function(uri,data){calls++;assert.ok(JSON.parse(data).command.indexOf('/backend/install.sh && cat /media/developer/xray-vpn/ui/local-token')>=0);this.onservicecallback(JSON.stringify({returnValue:ipcOK,stdoutString:ipcOK?'UI_READY\n'+KEY+'\n':''}));};}},location:{replace:function(url){redirect=url;}},Image:function(){var self=this;Object.defineProperty(this,'src',{set:function(url){assert.equal(url,'http://127.0.0.1:8767/ready-1.1.1.png');images.push(self);}});},setTimeout:function(fn,ms){timers.push({fn:fn,ms:ms});return timers.length;},clearTimeout:function(){}};
+ vm.runInNewContext(code,ctx);
+ function probe(ok){var i=images.shift();assert.ok(i);(ok?i.onload:i.onerror)();}
+ probe(healthy);
+ return {nodes:nodes,probe:probe,calls:function(){return calls;},redirect:function(){return redirect;},stored:function(){return storage;},focus:function(){return focus;}};
+}
+var a=launch(KEY,true,false);assert.equal(a.calls(),0);assert.equal(a.redirect(),'http://127.0.0.1:8767/#local='+KEY);
+var b=launch(KEY,false,true);assert.equal(b.calls(),1);b.probe(true);assert.equal(b.redirect(),a.redirect());assert.equal(b.stored(),KEY);
+var c=launch('',true,true);assert.equal(c.calls(),1);c.probe(true);assert.equal(c.redirect(),a.redirect());
+var d=launch(KEY,false,false);assert.equal(d.calls(),1);assert.equal(d.nodes.recovery.hidden,false);assert.equal(d.redirect(),'');assert.equal(d.focus(),'retry');d.nodes.retry.onclick();d.probe(false);assert.equal(d.calls(),1);d.nodes.retry.onclick();d.probe(true);assert.equal(d.redirect(),a.redirect());
+var e=launch('',true,false);assert.equal(e.nodes.recovery.hidden,false);e.nodes.key.value=KEY;e.nodes.connect.onclick();e.probe(true);assert.equal(e.redirect(),a.redirect());
+assert.ok(html.indexOf('id="dash"')<0);assert.ok(fs.readFileSync(dir+'/ui.js','utf8').indexOf('PalmServiceBridge')<0);
+console.log('PASS: healthy launch without IPC, first setup, old version upgrade, recovery, SSH key, single dashboard');

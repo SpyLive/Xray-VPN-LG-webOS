@@ -4,7 +4,7 @@ var assert=require('assert'),KEY=new Array(65).join('a');
 exports.KEY=KEY;
 exports.make=function(commands,answers,immediate){
  function XHR(){this.headers={};}
- XHR.prototype.open=function(method,url){assert.equal(method,'POST');assert.equal(url,'http://127.0.0.1:8767/api');};
+ XHR.prototype.open=function(method,url){assert.equal(method,'POST');assert.equal(url,'/api');};
  XHR.prototype.setRequestHeader=function(k,v){this.headers[k]=v;};
  XHR.prototype.send=function(data){
   assert.equal(this.headers['X-Xray-Token'],KEY);
