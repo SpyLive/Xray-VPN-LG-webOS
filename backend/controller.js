@@ -28,7 +28,7 @@ function activate(id){
   write(C,JSON.stringify(cfg,null,2));write(D+'/active',id);
   if(was){service('start');var until=Date.now()+45000,ok=false;while(Date.now()<until){if(read(S+'/status').trim()==='CONNECTED'){ok=true;break;}cmd('/bin/sleep',['1'],3000);}if(!ok)throw new Error('Новый профиль не подключился; восстановлен предыдущий');}
  }catch(e){try{service('stop');if(old)write(C,old);else if(fs.existsSync(C))fs.unlinkSync(C);write(D+'/active',oldActive);if(was&&old)service('start');}catch(rollback){throw new Error('Ошибка отката: проверьте службу через SSH');}throw e;}
- return {message:was?'Профиль подключён':'Профиль выбран. Подключите VPN.'};
+ return {active:id,message:was?'Профиль подключён':'Профиль выбран. Подключите VPN.'};
 }
 function nameFor(d){
  var name=d.name;

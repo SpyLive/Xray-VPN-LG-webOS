@@ -32,6 +32,7 @@ jobs:
           node tests/controller.test.js
           node tests/ui-mock.test.js
           node tests/ui-async.test.js
+          node tests/ui-recovery.test.js
           sh tests/panel-test.sh
           node tests/panel-controller.test.js
       - name: Download exact upstream Xray ARMv7
