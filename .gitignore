@@ -1,0 +1,22 @@
+# Downloaded upstream core and generated packages
+/backend/payload/xray
+/dist/
+*.ipk
+*.zip
+*.tar.gz
+# Never commit live TV state or credentials
+/config/
+**/client.json
+**/client.runtime.json
+**/profiles/
+**/state/
+**/log/
+**/panel-auth.json
+**/tls.key
+**/tls.crt
+**/original.json
+**/*.pem
+**/*.key
+.env
+.env.*
+__pycache__/

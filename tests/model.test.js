@@ -1,0 +1,14 @@
+'use strict';
+var assert=require('assert'),m=require('../backend/model'),id='01234567-89ab-cdef-0123-456789abcdef',domain='example.org';
+var e={mode:'packet-up',xPaddingBytes:'100-1000',xmux:{maxConnections:1,hMaxRequestTimes:'600-900',hMaxReusableSecs:'1800-3000'}};
+var link='vless://'+id+'@'+domain+':443?mode=packet-up&path=%2Ftest-connect&security=tls&encryption=none&extra='+encodeURIComponent(JSON.stringify(e))+'&insecure=0&fp=chrome&type=xhttp&allowInsecure=0&sni='+domain;
+var p=m.canonical(link);assert.equal(p.host,domain);assert.equal(p.port,443);assert.equal(p.config.outbounds[0].streamSettings.xhttpSettings.extra.xmux.maxConnections,1);assert.equal(p.config.outbounds[0].streamSettings.tlsSettings.serverName,domain);assert.equal(p.config.outbounds[0].settings.vnext[0].users[0].id,id);assert.equal(m.canonical(JSON.stringify(p.config)).host,domain);
+assert.equal(m.canonical(link.replace('@'+domain,'@192.168.50.10')).host,'192.168.50.10');
+assert.throws(function(){m.canonical(link.replace('allowInsecure=0','allowInsecure=1'));});
+assert.throws(function(){m.canonical(link.replace(id,'invalid'));});
+assert.throws(function(){m.canonical(link.replace('@'+domain,'@127.0.0.1'));});
+assert.throws(function(){m.host('a;touch /tmp/test');});
+assert.throws(function(){m.canonical(link.replace(encodeURIComponent(JSON.stringify(e)),encodeURIComponent('{"downloadSettings":{"address":"bad"}}')));});
+var r=m.canonical('vless://'+id+'@example.com:443?security=reality&type=tcp&pbk='+Array(44).join('A')+'&sni=example.com&sid=1234&flow=xtls-rprx-vision');assert.equal(r.security,'reality');
+assert.throws(function(){m.canonical(JSON.stringify({outbounds:[p.config.outbounds[0],p.config.outbounds[0]]}));});
+console.log('PASS: VLESS XHTTP/TLS/XMUX, local IPv4, JSON, REALITY and rejection tests');

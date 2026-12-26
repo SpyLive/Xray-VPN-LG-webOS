@@ -1,0 +1,225 @@
+#!/bin/sh
+VERSION=1.2.0
+BASE=/media/developer/xray-vpn
+BIN="$BASE/bin/xray"
+CONFIG="$BASE/config/client.json"
+RUNTIME="$BASE/state/client.runtime.json"
+STATE="$BASE/state"
+LOG="$BASE/log"
+SELF="$BASE/bin/xray-vpn"
+HOOK=/var/lib/webosbrew/init.d/95-xray-vpn
+DNS_TARGET=/var/lib/misc/resolv.conf
+TUN=xray0
+CHECK_INTERVAL=3
+RETRY_INTERVAL=10
+umask 077
+mkdir -p "$STATE" "$LOG"
+log(){ echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG/watchdog.log"; }
+xray_alive(){
+    [ -s "$STATE/xray.pid" ] || return 1
+    P=$(cat "$STATE/xray.pid")
+    case "$P" in ''|*[!0-9]*) return 1;; esac
+    [ "$P" -gt 1 ] && [ "$(readlink "/proc/$P/exe" 2>/dev/null)" = "$BIN" ]
+}
+dns_mounted(){ awk -v p="$DNS_TARGET" '$2==p {f=1} END{exit !f}' /proc/mounts; }
+network_signature(){
+    D=$(ip -4 route show default 2>/dev/null | awk '/ dev (wlan0|wlan1|eth0)( |$)/ {print; exit}')
+    [ -n "$D" ] || return 1
+    I=$(echo "$D" | awk '{for(i=1;i<=NF;i++)if($i=="dev"){print $(i+1);exit}}')
+    [ "$(cat "/sys/class/net/$I/carrier" 2>/dev/null)" = 1 ] || return 1
+    A=$(ip -4 addr show dev "$I" | awk '/inet /{print $2;exit}')
+    [ -n "$A" ] || return 1
+    printf '%s|%s\n' "$D" "$A"
+}
+network_ready(){
+    SIGNATURE=$(network_signature) || { log 'Waiting for physical network'; return 1; }
+    E=$(/usr/bin/node "$BASE/ui/runtime.js" endpoint "$CONFIG" 2>/dev/null) || { log 'Missing or invalid profile'; return 1; }
+    read DOMAIN PORT <<ENDPOINT
+$E
+ENDPOINT
+    case "$DOMAIN" in
+      *[!0-9.]*) SERVER=$(busybox timeout -t 10 busybox nslookup "$DOMAIN" 2>/dev/null | awk '/^Name:/ {found=1;next} found && /^Address/ {for(i=2;i<=NF;i++)if($i ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/){print $i;exit}}');;
+      *) SERVER="$DOMAIN";;
+    esac
+    [ -n "$SERVER" ] || { log 'DNS resolution failed'; return 1; }
+    ROUTE=$(ip -4 route get "$SERVER" 2>/dev/null) || return 1
+    WAN=$(echo "$ROUTE" | awk '{for(i=1;i<=NF;i++)if($i=="dev"){print $(i+1);exit}}')
+    GATEWAY=$(echo "$ROUTE" | awk '{for(i=1;i<=NF;i++)if($i=="via"){print $(i+1);exit}}')
+    case "$WAN" in wlan0|wlan1|eth0) ;; *) return 1;; esac
+    IPV6="/proc/sys/net/ipv6/conf/$WAN/disable_ipv6"
+    printf '%s\n' "$SERVER" > "$STATE/server.ip"
+    printf '%s\n' "$WAN" > "$STATE/wan.interface"
+    log "Resolved $DOMAIN to $SERVER via $WAN gateway=${GATEWAY:-direct} port=$PORT"
+}
+routes_ready(){
+    ip -4 route get 1.1.1.1 2>/dev/null | grep -q "dev $TUN" &&
+    ip -4 route get 8.8.8.8 2>/dev/null | grep -q "dev $TUN" &&
+    ip -4 route get "$SERVER" 2>/dev/null | grep -q "dev $WAN"
+}
+cleanup(){
+    log 'Restoring direct network'
+    FAILED=0
+    if [ -f "$STATE/routes-owned" ]; then
+        ip -4 route del 0.0.0.0/1 dev "$TUN" 2>/dev/null || true
+        ip -4 route del 128.0.0.0/1 dev "$TUN" 2>/dev/null || true
+        if ip -4 route show | grep -Eq '^(0\.0\.0\.0/1|128\.0\.0\.0/1) dev xray0( |$)'; then FAILED=1; else rm -f "$STATE/routes-owned"; fi
+    fi
+    if [ -f "$STATE/dns-owned" ]; then
+        if dns_mounted; then umount "$DNS_TARGET" || { log 'DNS unmount failed'; FAILED=1; }; fi
+        dns_mounted || rm -f "$STATE/dns-owned"
+    fi
+    if xray_alive; then
+        kill "$P" 2>/dev/null || true
+        N=0; while xray_alive && [ "$N" -lt 5 ]; do sleep 1; N=$((N+1)); done
+        if xray_alive; then kill -KILL "$P" 2>/dev/null || true; sleep 1; fi
+    fi
+    if xray_alive; then FAILED=1; else rm -f "$STATE/xray.pid"; fi
+    if [ -f "$STATE/ipv6.previous" ]; then
+        W=$(cat "$STATE/wan.interface" 2>/dev/null)
+        case "$W" in wlan0|wlan1|eth0)
+            F="/proc/sys/net/ipv6/conf/$W/disable_ipv6"
+            if [ ! -e "$F" ] || cat "$STATE/ipv6.previous" > "$F"; then rm -f "$STATE/ipv6.previous"; else FAILED=1; fi;;
+        *) FAILED=1;; esac
+    fi
+    if [ -f "$STATE/server-route.owned" ]; then
+        read RIP RGW RDEV < "$STATE/server-route.owned"
+        ip -4 route del "$RIP/32" via "$RGW" dev "$RDEV" 2>/dev/null || true
+        if ip -4 route show exact "$RIP/32" | grep -Fq "via $RGW dev $RDEV"; then FAILED=1; else rm -f "$STATE/server-route.owned"; fi
+    fi
+    rm -f "$RUNTIME" "$STATE/connected.since" "$STATE/public.ip" "$STATE/public.time"
+    if [ "$FAILED" = 0 ]; then echo DIRECT > "$STATE/status"; return 0; fi
+    echo DEGRADED > "$STATE/status"; return 1
+}
+health(){
+    xray_alive || { log 'Health: process absent'; return 1; }
+    routes_ready || { log 'Health: routes invalid'; return 1; }
+    dns_mounted || { log 'Health: DNS mount absent'; return 1; }
+    [ -z "$(ip -6 route show default)" ] || { log 'Health: IPv6 default present'; return 1; }
+    grep -q '^nameserver 1.1.1.1$' /etc/resolv.conf || return 1
+    curl -4 -fs --connect-timeout 5 --max-time 10 https://www.gstatic.com/generate_204 >/dev/null 2>&1 || { log 'Health: HTTPS probe failed'; return 1; }
+}
+trim_logs(){
+    for F in "$LOG"/*.log; do
+        [ -f "$F" ] || continue
+        SIZE=$(stat -c %s "$F" 2>/dev/null)
+        case "$SIZE" in ''|*[!0-9]*) continue;; esac
+        if [ "$SIZE" -gt 2097152 ]; then tail -c 262144 "$F" > "$STATE/log-tail"; cat "$STATE/log-tail" > "$F"; rm -f "$STATE/log-tail"; fi
+    done
+}
+connect_vpn(){
+    echo CONNECTING > "$STATE/status"
+    network_ready || return 1
+    [ "$(readlink /etc/resolv.conf)" = "$DNS_TARGET" ] && [ -f "$DNS_TARGET" ] && [ -f "$IPV6" ] || return 1
+    dns_mounted && return 1
+    ip link show "$TUN" >/dev/null 2>&1 && return 1
+    ip -4 route show | grep -Eq '^(0\.0\.0\.0/1|128\.0\.0\.0/1) ' && return 1
+    cat "$IPV6" > "$STATE/ipv6.previous"
+    echo 1 > "$IPV6" || return 1
+    [ -z "$(ip -6 route show default)" ] || return 1
+    /usr/bin/node "$BASE/ui/runtime.js" runtime "$CONFIG" "$SERVER" "$WAN" "$RUNTIME" >> "$LOG/console.log" 2>&1 || return 1
+    "$BIN" run -test -c "$RUNTIME" >> "$LOG/console.log" 2>&1 || return 1
+    if [ -n "$GATEWAY" ]; then
+        if ! ip -4 route show exact "$SERVER/32" | grep -q .; then
+            ip -4 route add "$SERVER/32" via "$GATEWAY" dev "$WAN" || return 1
+            printf '%s %s %s\n' "$SERVER" "$GATEWAY" "$WAN" > "$STATE/server-route.owned"
+        fi
+    fi
+    log "Starting Xray $SERVER:$PORT"
+    "$BIN" run -c "$RUNTIME" >> "$LOG/console.log" 2>&1 9>&- &
+    echo $! > "$STATE/xray.pid"
+    N=0
+    while [ "$N" -lt 15 ]; do
+        xray_alive || return 1
+        ip link show "$TUN" >/dev/null 2>&1 && break
+        sleep 1; N=$((N+1))
+    done
+    ip link show "$TUN" >/dev/null 2>&1 || return 1
+    curl -4 -fs --socks5-hostname 127.0.0.1:10808 --connect-timeout 5 --max-time 15 https://www.gstatic.com/generate_204 >/dev/null 2>&1 || { log 'SOCKS probe failed'; return 1; }
+    [ "$(network_signature)" = "$SIGNATURE" ] || return 1
+    touch "$STATE/routes-owned"
+    ip -4 route add 0.0.0.0/1 dev "$TUN" || return 1
+    ip -4 route add 128.0.0.0/1 dev "$TUN" || return 1
+    printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\noptions timeout:3 attempts:2\n' > "$STATE/resolv.vpn"
+    mount -o bind "$STATE/resolv.vpn" "$DNS_TARGET" || return 1
+    touch "$STATE/dns-owned"
+    health || return 1
+    date +%s > "$STATE/connected.since"
+    echo CONNECTED > "$STATE/status"
+    log 'VPN connected successfully'
+}
+refresh_public(){
+    NOW=$(date +%s); LAST=$(cat "$STATE/public.time" 2>/dev/null)
+    case "$LAST" in ''|*[!0-9]*) LAST=0;; esac
+    [ $((NOW-LAST)) -ge 60 ] || return 0
+    echo "$NOW" > "$STATE/public.time"
+    (curl -4 -fs --connect-timeout 4 --max-time 8 https://api.ipify.org > "$STATE/public.tmp" && mv "$STATE/public.tmp" "$STATE/public.ip") 9>&- &
+}
+notify_state(){
+    [ -f "$STATE/notifications" ] || return 0
+    case "$1" in CONNECTED) M='Xray VPN: подключён';; *) M='Xray VPN: отключён';; esac
+    luna-send -w 2000 -n 1 luna://com.webos.notification/createToast "{\"message\":\"$M\"}" >/dev/null 2>&1 9>&- || true
+}
+supervisor(){
+    exec 9>"$STATE/supervisor.lock"; flock -n 9 || exit 0
+    echo $$ > "$STATE/supervisor.pid"
+    trap 'exit 0' TERM INT
+    trap 'cleanup; rm -f "$STATE/supervisor.pid"' EXIT
+    log "Supervisor started v$VERSION"
+    while [ -f "$STATE/enabled" ]; do
+        if ! cleanup; then sleep 3; continue; fi
+        WAIT="$RETRY_INTERVAL"
+        if connect_vpn; then
+            notify_state CONNECTED; FAILURES=0; TICKS=0
+            refresh_public
+            while [ -f "$STATE/enabled" ]; do
+                sleep "$CHECK_INTERVAL"
+                [ -f "$STATE/enabled" ] || break
+                if [ "$(network_signature)" != "$SIGNATURE" ]; then log 'Network changed'; WAIT=2; break; fi
+                if ! xray_alive; then log 'Xray exited'; WAIT=2; break; fi
+                TICKS=$((TICKS+1))
+                if [ "$TICKS" -ge 5 ]; then
+                    TICKS=0; trim_logs; refresh_public
+                    if health; then FAILURES=0; else FAILURES=$((FAILURES+1)); log "Health check failed $FAILURES/3"; [ "$FAILURES" -lt 3 ] || break; fi
+                fi
+            done
+            notify_state DIRECT
+        else log 'Connection failed'; fi
+        cleanup || true
+        [ -f "$STATE/enabled" ] || break
+        echo RETRYING > "$STATE/status"; sleep "$WAIT"
+    done
+}
+start_service(){
+    [ -s "$CONFIG" ] || { echo 'No profile configured'; return 1; }
+    touch "$STATE/enabled"
+    nohup "$SELF" supervisor </dev/null >/dev/null 2>&1 &
+    echo 'VPN start requested'
+}
+stop_service(){
+    rm -f "$STATE/enabled"
+    SPID=$(cat "$STATE/supervisor.pid" 2>/dev/null)
+    case "$SPID" in ''|*[!0-9]*) SPID=0;; esac
+    if [ "$SPID" -gt 1 ] && [ -r "/proc/$SPID/cmdline" ] && tr '\000' ' ' < "/proc/$SPID/cmdline" | grep -Fq "$SELF supervisor"; then kill "$SPID" 2>/dev/null || true; fi
+    (exec 9>"$STATE/supervisor.lock"; flock -w 45 9 && cleanup) || return 1
+    echo 'VPN stopped'
+}
+status_service(){
+    echo "===== XRAY VPN v$VERSION ====="
+    printf 'State: '; cat "$STATE/status" 2>/dev/null || echo DIRECT
+    printf 'Autostart: '; if [ -x "$HOOK" ]; then echo ENABLED; else echo DISABLED; fi
+    printf 'Xray: '; if xray_alive; then echo "RUNNING (PID $P)"; grep -E 'VmRSS|VmSwap|Threads' "/proc/$P/status"; else echo STOPPED; fi
+    printf 'Server domain: '; /usr/bin/node "$BASE/ui/runtime.js" endpoint "$CONFIG" 2>/dev/null | awk '{print $1}'
+    printf 'Server IPv4: '; cat "$STATE/server.ip" 2>/dev/null || echo UNKNOWN
+    printf 'WAN interface: '; cat "$STATE/wan.interface" 2>/dev/null || echo UNKNOWN
+    echo '===== ROUTES ====='; ip -4 route show
+    echo '===== DNS ====='; cat /etc/resolv.conf
+    echo '===== TUN STATISTICS ====='; ip -s link show "$TUN" 2>/dev/null || true
+    echo '===== PUBLIC IP ====='; cat "$STATE/public.ip" 2>/dev/null || true; echo
+}
+case "$1" in
+ start) start_service;; stop) stop_service;; restart) stop_service && start_service;; status) status_service;; supervisor) supervisor;;
+ enable) mkdir -p /var/lib/webosbrew/init.d; printf '#!/bin/sh\n%s start\n' "$SELF" > "$HOOK"; chmod 755 "$HOOK";;
+ disable) rm -f "$HOOK";;
+ logs) tail -40 "$LOG/watchdog.log" "$LOG/error.log" 2>/dev/null || true;;
+ *) echo 'Usage: xray-vpn {start|stop|restart|status|enable|disable|logs}'; exit 1;;
+esac
