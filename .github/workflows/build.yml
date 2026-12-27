@@ -43,6 +43,7 @@ jobs:
           node tests/ui-provision.test.js
           node tests/local-api.test.js
           node tests/install-upgrade.test.js
+          node tests/install-clean.test.js
           node tests/panel-controller.test.js
       - name: Legacy Node.js 0.12.2
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0

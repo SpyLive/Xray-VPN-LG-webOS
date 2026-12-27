@@ -47,6 +47,7 @@ async function main(){
  var first=request('restart');await delay(160);assert.equal((await request('status')).code,200);assert.equal((await request('stop')).code,409);assert.equal((await first).code,200);
  var old=children();assert.equal(old.length,1);process.kill(old[0],'SIGKILL');await delay(3500);await waitReady();assert.notEqual(children()[0],old[0]);
  assert.equal(run('stop').status,0);assert.equal(run('status').status,1);
+ var lifecycle=fs.readFileSync(ui+'/lifecycle.log','utf8');assert.ok(lifecycle.indexOf('API supervisor started')>=0);assert.ok(lifecycle.indexOf('API process exited')>=0);assert.ok(lifecycle.indexOf('API supervisor stopped')>=0);assert.ok(lifecycle.indexOf(key)<0);
  console.log('PASS: loopback HTTP, token, Host/Origin/CORS, allowlist, stdin, concurrency, supervised restart and stop');
 }
 main().catch(function(e){console.error(e);process.exitCode=1;}).finally(function(){try{run('stop');}catch(e){}fs.rmSync(tmp,{recursive:true,force:true});});

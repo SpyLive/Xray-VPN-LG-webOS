@@ -8,6 +8,14 @@ PID="$D/local-supervisor.pid"
 LOCK="$D/local-supervisor.lock"
 NODE=${XRAY_VPN_NODE:-/usr/bin/node}
 FLOCK=/usr/bin/flock
+# Record only lifecycle events, never command arguments or HTTP payloads.
+lifecycle(){
+    L="$D/lifecycle.log"
+    if [ -f "$L" ] && [ "$(wc -c < "$L")" -gt 32768 ]; then
+        tail -c 8192 "$L" > "$L.new" && mv "$L.new" "$L"
+    fi
+    printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >> "$L"
+}
 valid_pid(){
     P=$(cat "$PID" 2>/dev/null || true)
     case "$P" in ''|*[!0-9]*) return 1;; esac
@@ -23,19 +31,23 @@ case "${1:-}" in
     exec 9>"$LOCK"
     "$FLOCK" -n 9 || exit 0
     echo $$ > "$PID"
+    lifecycle "API supervisor started" || true
     CHILD=''
     stop_child(){
         if [ -n "$CHILD" ]; then kill "$CHILD" 2>/dev/null || true; wait "$CHILD" 2>/dev/null || true; fi
+        lifecycle "API supervisor stopped" || true
         rm -f "$PID"
         exit 0
     }
     trap stop_child TERM INT HUP
     while :; do
         # Keep last launch log only; never log tokens or request bodies.
+        lifecycle "API process starting" || true
         "$NODE" "$D/local-api.js" > "$D/local-api.log" 2>&1 9>&- &
         CHILD=$!
         wait "$CHILD" || true
         CHILD=''
+        lifecycle "API process exited" || true
         sleep 3 9>&-
     done
     ;;
