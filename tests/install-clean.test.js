@@ -21,7 +21,7 @@ try{
  assert.ok(!fs.existsSync(B));
  // Non-root and absent TUN must fail before creating any base directory.
  write(tmp+'/mockbin/id','#!/bin/sh\necho 1000\n',448);
- var r=run();assert.notEqual(r.status,0);assert.ok(r.stdout.indexOf('XRAY_SETUP_ERROR:root')>=0);assert.ok(!fs.existsSync(B));
+ var r=run();assert.notEqual(r.status,0);assert.ok(r.stdout.indexOf('XRAY_SETUP_BEGIN')>=0);assert.ok(r.stdout.indexOf('XRAY_SETUP_ERROR:root')>=0);assert.ok(!fs.existsSync(B));
  write(tmp+'/mockbin/id','#!/bin/sh\necho 0\n',448);
  env.XRAY_VPN_TUN_DEVICE=tmp+'/missing';r=run();assert.notEqual(r.status,0);assert.ok(r.stdout.indexOf('XRAY_SETUP_ERROR:tun')>=0);assert.ok(!fs.existsSync(B));
  env.XRAY_VPN_TUN_DEVICE='/dev/null';

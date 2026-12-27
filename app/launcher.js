@@ -78,8 +78,21 @@
             fail('API не запустился. Проверьте службу через SSH или повторите восстановление.');
         });
     }
-    // Only display known setup stages and a numeric IPC code. Never display
-    // raw stdout/stderr (the same response can contain the local capability).
+    // Diagnostics are intentionally limited to fixed labels and numeric codes.
+    // No raw response, command output, credential or profile is exposed.
+    function ipcCode(r){
+        var code=String(r.errorCode===undefined?'':r.errorCode);
+        return /^-?[0-9]{1,9}$/.test(code)?' (код '+code+')':'';
+    }
+    function ipcClass(r){
+        var err=typeof r.errorText==='string'?r.errorText:'';
+        if(/permission|not permitted|access denied|not authorized|not allowed|unauthorized|forbidden|security/i.test(err))return 'DENIED';
+        if(/unknown method|method.*(not found|not exist|not supported)/i.test(err))return 'METHOD';
+        if(/service.*(not exist|not found|not available|not registered|not connected)|service unavailable/i.test(err))return 'SERVICE';
+        if(/timed? out|timeout/i.test(err))return 'TIMEOUT';
+        if(/invalid (json|payload|parameter|argument)|missing.*command/i.test(err))return 'PAYLOAD';
+        return 'UNKNOWN';
+    }
     function setupError(r){
         var stages={
             root:'Homebrew не предоставил root-доступ.',
@@ -96,18 +109,54 @@
         };
         var out=typeof r.stdoutString==='string'?r.stdoutString:'';
         var m=out.match(/(?:^|\n)XRAY_SETUP_ERROR:([a-z]+)(?:\r?\n|$)/);
-        var code=String(r.errorCode===undefined?'':r.errorCode);
-        var suffix=/^-?[0-9]{1,9}$/.test(code)?' (код '+code+')':'';
-        if(m&&Object.prototype.hasOwnProperty.call(stages,m[1]))return stages[m[1]]+suffix;
-        var err=typeof r.errorText==='string'?r.errorText:'';
-        if(/permission denied|not permitted|access denied|not authorized/i.test(err))return 'Homebrew отклонил запрос установки. Проверьте доступность Homebrew и его настройки.'+suffix;
-        if(/service.*(not exist|not found|not available)|unknown method/i.test(err))return 'Служба Homebrew IPC недоступна.'+suffix;
-        return 'Homebrew IPC не подтвердил установку.'+suffix+' Откройте Homebrew и повторите восстановление.';
+        var started=/(?:^|\n)XRAY_SETUP_BEGIN(?:\r?\n|$)/.test(out);
+        var hasOutput=typeof r.stdoutString==='string'&&typeof r.stderrString==='string';
+        var label=ipcClass(r),message;
+        if(m&&Object.prototype.hasOwnProperty.call(stages,m[1]))message=stages[m[1]]+' [INSTALL:'+m[1]+']';
+        else if(started)message='Установщик запущен, но не подтвердил завершение. [INSTALL:STARTED]';
+        else if(hasOutput)message='Homebrew вернул результат команды, но запуск установщика не подтверждён. [EXEC:OUTPUT]';
+        else if(label==='DENIED')message='Homebrew или Luna отклонили запрос. [IPC:DENIED]';
+        else if(label==='METHOD')message='Метод Homebrew недоступен. [IPC:METHOD]';
+        else if(label==='SERVICE')message='Служба Homebrew IPC недоступна. [IPC:SERVICE]';
+        else if(label==='TIMEOUT')message='Истекло время ожидания IPC. [IPC:TIMEOUT]';
+        else if(label==='PAYLOAD')message='IPC отклонил параметры запроса. [IPC:PAYLOAD]';
+        else message='Homebrew IPC не подтвердил установку. [IPC:UNKNOWN]';
+        return message+ipcCode(r);
     }
     function transient(r){
-        return typeof r.errorText==='string'&&
-            /service.*(not exist|not found|not available|not registered)|service unavailable/i.test(r.errorText)&&
-            !/permission|denied|authorized/i.test(r.errorText);
+        // Never repeat a command which may already have run.
+        return ipcClass(r)==='SERVICE'&&typeof r.stdoutString!=='string'&&typeof r.stderrString!=='string';
+    }
+    // Read-only public Homebrew status method. Only invoked after a failed
+    // installation response; it does not change policy or retry installation.
+    function diagnose(message){
+        loading('Проверка статуса Homebrew…');
+        var diagnostic,done=false,timer;
+        function finish(status){
+            if(done)return;
+            done=true;
+            clearTimeout(timer);
+            bridge=null;
+            fail(message+' Проверка Homebrew: '+status+'.');
+        }
+        timer=setTimeout(function(){
+            finish('CHECK:TIMEOUT');
+            try{if(diagnostic&&diagnostic.cancel)diagnostic.cancel();}catch(e){}
+        },5000);
+        try{
+            diagnostic=new window.PalmServiceBridge();
+            bridge=diagnostic;
+            diagnostic.onservicecallback=function(raw){
+                var r;
+                if(done)return;
+                try{r=JSON.parse(raw);}catch(e){finish('CHECK:INVALID');return;}
+                if(!r||typeof r!=='object'){finish('CHECK:INVALID');return;}
+                if(r.returnValue===true){finish('CHECK:OK');return;}
+                if(r.returnValue===false&&r.errorCode===undefined&&r.errorText===undefined){finish('CHECK:ROOT_OFF');return;}
+                finish('CHECK:'+ipcClass(r)+ipcCode(r));
+            };
+            diagnostic.call('luna://org.webosbrew.hbchannel.service/checkRoot','{}');
+        }catch(e){finish('CHECK:BRIDGE');}
     }
     function provision(retry){
 
@@ -125,7 +174,7 @@
             var key=!error&&out.match(/(?:^|\n)([a-f0-9]{64})(?:\r?\n|$)/);
 
             if(!key||out.indexOf('UI_READY')<0){
-                fail(error||'Установка не подтверждена.');
+                diagnose(error||'Установка не подтверждена. [INSTALL:REPLY]');
                 return;
             }
             store(key[1]);
@@ -135,7 +184,7 @@
 
         timer=setTimeout(function(){
             var b=bridge;
-            finish('Homebrew IPC не отвечает. Откройте Homebrew и повторите восстановление.','');
+            finish('Homebrew IPC не отвечает. [IPC:TIMEOUT]','');
             try{
                 if(b&&b.cancel)b.cancel();
             }catch(e){
@@ -146,13 +195,14 @@
             bridge=new window.PalmServiceBridge();
             bridge.onservicecallback=function(raw){
                 var r;
+                if(done)return;
                 try{
                     r=JSON.parse(raw);
                 }catch(e){
-                    finish('Некорректный ответ Homebrew IPC','');
+                    finish('Некорректный ответ Homebrew IPC. [IPC:INVALID]','');
                     return;
                 }
-                if(!r||typeof r!=='object'){finish('Некорректный ответ Homebrew IPC','');return;}
+                if(!r||typeof r!=='object'){finish('Некорректный ответ Homebrew IPC. [IPC:INVALID]','');return;}
                 // Service registration can lag behind app launch on older TVs.
                 // Retry a transient transport failure once; never retry a denial.
                 if(r.returnValue!==true&&!retry&&transient(r)){
@@ -167,7 +217,7 @@
 
             bridge.call('luna://org.webosbrew.hbchannel.service/exec',JSON.stringify({command:'export PATH=/usr/sbin:/usr/bin:/sbin:/bin; /bin/sh /media/developer/apps/usr/palm/applications/org.xrayvpn.lg/backend/install.sh && cat /media/developer/xray-vpn/ui/local-token'}));
         }catch(e){
-            finish('Homebrew IPC недоступен. Откройте Homebrew и повторите восстановление.','');
+            finish('Homebrew IPC недоступен. [IPC:BRIDGE]','');
         }
     }
     function start(auto){
