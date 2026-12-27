@@ -2,11 +2,11 @@
 # Separate API supervisor, independent of VPN enabled state and Homebrew IPC.
 set -eu
 umask 077
-D=/media/developer/xray-vpn/ui
+D=${XRAY_VPN_UI:-/media/developer/xray-vpn/ui}
 SELF="$D/local-service"
 PID="$D/local-supervisor.pid"
 LOCK="$D/local-supervisor.lock"
-NODE=/usr/bin/node
+NODE=${XRAY_VPN_NODE:-/usr/bin/node}
 FLOCK=/usr/bin/flock
 valid_pid(){
     P=$(cat "$PID" 2>/dev/null || true)
