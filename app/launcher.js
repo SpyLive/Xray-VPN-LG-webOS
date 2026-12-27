@@ -86,7 +86,7 @@
     }
     function ipcClass(r){
         var err=typeof r.errorText==='string'?r.errorText:'';
-        if(/permission|not permitted|access denied|not authorized|not allowed|unauthorized|forbidden|security/i.test(err))return 'DENIED';
+        if(/denied method|permission|not permitted|access denied|not authorized|not allowed|unauthorized|forbidden|security/i.test(err))return 'DENIED';
         if(/unknown method|method.*(not found|not exist|not supported)/i.test(err))return 'METHOD';
         if(/service.*(not exist|not found|not available|not registered|not connected)|service unavailable/i.test(err))return 'SERVICE';
         if(/timed? out|timeout/i.test(err))return 'TIMEOUT';
