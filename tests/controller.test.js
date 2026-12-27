@@ -7,7 +7,7 @@ try{
  write(tmp+'/ui/controller.js',fs.readFileSync(src+'/controller.js','utf8').replace("B='/media/developer/xray-vpn'","B="+JSON.stringify(tmp)).replace("/var/lib/webosbrew/init.d/95-xray-vpn",tmp+"/state/autostart"));
  write(tmp+'/bin/xray','#!/bin/sh\nexit 0\n');fs.chmodSync(tmp+'/bin/xray',448);
  write(tmp+'/bin/xray-vpn','#!/bin/sh\ncase "$1" in enable) touch "'+tmp+'/state/autostart"; chmod 755 "'+tmp+'/state/autostart";; disable) rm -f "'+tmp+'/state/autostart";; esac\nexit 0\n');fs.chmodSync(tmp+'/bin/xray-vpn',448);
- function call(a,d,hex){var args=[tmp+'/ui/controller.js',a];if(hex)args.push(hex);var r=cp.spawnSync(process.execPath,args,{input:d===undefined?'':JSON.stringify(d),encoding:'utf8'});assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);}
+ var call=function(a,d,hex){var args=[tmp+'/ui/controller.js',a];if(hex)args.push(hex);var r=cp.spawnSync(process.execPath,args,{input:d===undefined?'':JSON.stringify(d),encoding:'utf8'});assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);};
  var s='vless://01234567-89ab-cdef-0123-456789abcdef@example.org:443?security=tls&type=xhttp&mode=packet-up';
  assert.ok(call('import',{value:s,name:'Test'}).message);
  var id=fs.readdirSync(tmp+'/ui/profiles')[0].slice(0,-5);
