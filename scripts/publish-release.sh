@@ -43,7 +43,8 @@ if gh release view "$tag" -R "$repo" --json isDraft,isPrerelease >"$work/release
             git merge-base --is-ancestor "$existing_sha" HEAD
         fi
         [[ "$latest" == "$tag" ]]
-        bash scripts/verify-latest-catalog.sh "$tag"
+        bash scripts/verify-latest-catalog.sh "$tag" "" "$work/verified.json"
+        bash scripts/sync-main-catalog.sh "$tag" "$work/verified.json"
         echo "Existing release $tag verified without changes"
         exit 0
     fi
@@ -63,5 +64,6 @@ for asset in "$ipk" repo.json SHA256SUMS.txt; do
     cmp "dist/$asset" "$work/draft/$asset"
 done
 gh release edit "$tag" -R "$repo" --draft=false --prerelease=false --latest
-bash scripts/verify-latest-catalog.sh "$tag" dist
+bash scripts/verify-latest-catalog.sh "$tag" dist "$work/verified.json"
+bash scripts/sync-main-catalog.sh "$tag" "$work/verified.json"
 echo "Published and verified $tag via Latest Release catalog"

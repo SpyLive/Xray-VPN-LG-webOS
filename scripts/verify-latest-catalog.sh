@@ -1,5 +1,5 @@
 #!/bin/bash
-# Verify the exact public Homebrew URL and its version-pinned release assets.
+# Verify public Latest Release and its version-pinned assets.
 set -euo pipefail
 repo=SpyLive/Xray-VPN-LG-webOS
 tag="${1:?expected release tag}"
@@ -36,9 +36,12 @@ assert re.fullmatch(r'[0-9a-f]{64} [ *](?:\./)?'+re.escape(name)+r'\n?',line)
 PY
 (cd "$work" && sha256sum -c SHA256SUMS.txt)
 python3 tests/homebrew-catalog-test.py "$work/$ipk" "$work/repo.json"
-if [[ $# == 2 ]]; then
+if [[ -n "${2:-}" ]]; then
     for asset in "$ipk" repo.json SHA256SUMS.txt; do
         cmp "$2/$asset" "$work/$asset"
     done
+fi
+if [[ -n "${3:-}" ]]; then
+    cp "$work/repo.json" "$3"
 fi
 printf 'PASS: public Latest redirect, pinned catalog, IPK size and SHA256 (%s)\n' "$tag"
