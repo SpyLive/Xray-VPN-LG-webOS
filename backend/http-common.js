@@ -65,7 +65,7 @@ function api(dir,version,allowPanel) {
             var a=j.action,d=j.data,args=[a];
             // Status is read-only, no controller process or mutation lock.
             if(a==='status'){
-                try {var r=status.collect(require('path').dirname(dir));r.apiVersion=version;r.busy=busy;send(res,200,r);}
+                try {var r=status.collect(require('path').dirname(dir));r.apiVersion=version;send(res,200,r);}
                 catch(e){send(res,500,{error:'Статус недоступен'});}
                 return;
             }

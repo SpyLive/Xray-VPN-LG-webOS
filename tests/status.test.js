@@ -5,7 +5,7 @@ fs.mkdirSync(b,448);
 function put(p,s){fs.writeFileSync(b+'/'+p,s);}
 try{
  ['state','ui','ui/profiles','config','proc','proc/42','proc/net','sys','sys/class','sys/class/net','sys/class/net/xray0','sys/class/net/xray0/statistics','bin'].forEach(function(n){fs.mkdirSync(b+'/'+n);});
- put('state/status','CONNECTED');put('state/status.json','{"state":"CONNECTED","updated":1}');put('state/enabled','');put('state/xray.pid','42');
+ put('state/status','CONNECTED');put('state/enabled','');put('state/xray.pid','42');
  put('state/public.ip','203.0.113.8');put('state/server.ip','192.0.2.1');put('state/connected.since','123');
  fs.symlinkSync(b+'/bin/xray',b+'/proc/42/exe');put('proc/42/status','VmRSS: 12345 kB');
  put('proc/net/route','Iface Destination Gateway Flags RefCnt Use Metric Mask\nxray0 00000000 00000000 0001 0 0 0 00000080\nxray0 00000080 00000000 0001 0 0 0 00000080\n');
