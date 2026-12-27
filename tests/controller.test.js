@@ -8,7 +8,7 @@ try{
  process.env.XRAY_VPN_BASE=tmp;process.env.XRAY_VPN_HOOK=tmp+'/state/autostart';
  write(tmp+'/bin/xray','#!/bin/sh\nexit 0\n');fs.chmodSync(tmp+'/bin/xray',448);
  write(tmp+'/bin/xray-vpn','#!/bin/sh\ncase "$1" in enable) touch "'+tmp+'/state/autostart"; chmod 755 "'+tmp+'/state/autostart";; disable) rm -f "'+tmp+'/state/autostart";; esac\nexit 0\n');fs.chmodSync(tmp+'/bin/xray-vpn',448);
- var call=function(a,d,hex){var args=[tmp+'/ui/controller.js',a];if(hex)args.push(hex);var r=cp.spawnSync(process.execPath,args,{input:d===undefined?'':JSON.stringify(d),encoding:'utf8'});assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);};
+ var call=function(a,d,id){var args=[tmp+'/ui/controller.js',a];if(id)args.push(id);var r=cp.spawnSync(process.execPath,args,{input:d===undefined?'':JSON.stringify(d),encoding:'utf8'});assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);};
  var s='vless://01234567-89ab-cdef-0123-456789abcdef@example.org:443?security=tls&type=xhttp&mode=packet-up';
  assert.ok(call('import',{value:s,name:'Test'}).message);
  var id=fs.readdirSync(tmp+'/ui/profiles')[0].slice(0,-5);
@@ -23,7 +23,7 @@ try{
  assert.strictEqual(call('notifications').notifications,true);assert.strictEqual(call('notifications').notifications,false);
  assert.ok(call('import',{value:s+'bad',name:'invalid'}).error);
  var broken='aaaaaaaaaaaaaaaaaaaaaaaa',bad=tmp+'/ui/profiles/'+broken+'.json';
- write(bad,'');var status=call('status');assert.ok(!status.error,status.error);assert.ok(status.profiles.some(function(p){return p.id===broken&&p.corrupt;}));
+ write(bad,'');var status=require('../backend/status').collect(tmp,{hook:process.env.XRAY_VPN_HOOK});assert.ok(!status.error,status.error);assert.ok(status.profiles.some(function(p){return p.id===broken&&p.corrupt;}));
  assert.ok(status.profiles.some(function(p){return p.id===id&&!p.corrupt;}));
  assert.equal(fs.readFileSync(bad,'utf8'),'');assert.ok(call('activate',undefined,broken).error);
  assert.ok(call('delete',{id:broken}).message);assert.ok(!fs.existsSync(bad));
@@ -33,9 +33,9 @@ try{
  assert.ok(!fs.readdirSync(tmp+'/ui/profiles').some(function(n){return n.indexOf('.new-')>=0;}));
  // Simulate explicit slow success and definitive failure without editing source.
  process.env.XRAY_VPN_SLEEP=tmp+'/bin/fake-sleep';
- write(tmp+'/bin/fake-sleep','#!/bin/sh\nN=$(cat "'+tmp+'/state/ticks" 2>/dev/null || echo 0)\nN=$((N+1))\necho "$N" > "'+tmp+'/state/ticks"\nif [ "$N" = 60 ] && [ ! -f "'+tmp+'/state/fail" ]; then echo CONNECTED > "'+tmp+'/state/status"; fi\nif [ -f "'+tmp+'/state/fail" ]; then echo FAILED > "'+tmp+'/state/attempt.result"; fi\n');
+ write(tmp+'/bin/fake-sleep','#!/bin/sh\nN=$(cat "'+tmp+'/state/ticks" 2>/dev/null || echo 0)\nN=$((N+1))\necho "$N" > "'+tmp+'/state/ticks"\nif [ "$N" = 60 ] && [ ! -f "'+tmp+'/state/fail" ]; then echo CONNECTED > "'+tmp+'/state/status"; fi\nif [ -f "'+tmp+'/state/fail" ]; then touch "'+tmp+'/state/attempt.failure"; fi\n');
  fs.chmodSync(tmp+'/bin/fake-sleep',448);
- write(tmp+'/bin/xray-vpn','#!/bin/sh\ncase "$1" in stop) rm -f "'+tmp+'/state/enabled"; echo DIRECT > "'+tmp+'/state/status";; start) rm -f "'+tmp+'/state/attempt.result"; touch "'+tmp+'/state/enabled"; echo CONNECTING > "'+tmp+'/state/status"; echo 0 > "'+tmp+'/state/ticks";; esac\n');
+ write(tmp+'/bin/xray-vpn','#!/bin/sh\ncase "$1" in stop) rm -f "'+tmp+'/state/enabled"; echo DIRECT > "'+tmp+'/state/status";; start) rm -f "'+tmp+'/state/attempt.failure"; touch "'+tmp+'/state/enabled"; echo CONNECTING > "'+tmp+'/state/status"; echo 0 > "'+tmp+'/state/ticks";; esac\n');
  fs.chmodSync(tmp+'/bin/xray-vpn',448);
  var other=fs.readdirSync(tmp+'/ui/profiles').filter(function(n){return n!==id+'.json'&&n!=='original.json';})[0].slice(0,-5);
  write(tmp+'/state/enabled','');

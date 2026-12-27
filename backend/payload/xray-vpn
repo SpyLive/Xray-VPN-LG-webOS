@@ -20,8 +20,6 @@ umask 077
 mkdir -p "$STATE" "$LOG"
 set_state(){
     # Only constant service states reach this function; publish atomically.
-    printf '{"state":"%s","updated":%s}\n' "$1" "$(date +%s)" > "$STATE/status.json.new"
-    mv "$STATE/status.json.new" "$STATE/status.json"
     printf '%s\n' "$1" > "$STATE/status.new"
     mv "$STATE/status.new" "$STATE/status"
 }
@@ -132,7 +130,6 @@ trim_logs(){
 }
 connect_vpn(){
     set_state CONNECTING
-    echo PENDING > "$STATE/attempt.result"
     network_ready || return 1
     [ "$(readlink "$RESOLV")" = "$DNS_TARGET" ] && [ -f "$DNS_TARGET" ] && [ -f "$IPV6" ] || return 1
     dns_mounted && return 1
@@ -169,7 +166,6 @@ connect_vpn(){
     health || return 1
     date +%s > "$STATE/connected.since"
     set_state CONNECTED
-    echo CONNECTED > "$STATE/attempt.result"
     log 'VPN connected successfully'
 }
 refresh_public(){
@@ -215,7 +211,7 @@ supervisor(){
                 fi
             done
             notify_state DIRECT
-        else log 'Connection failed'; echo FAILED > "$STATE/attempt.result"; touch "$STATE/attempt.failure"; fi
+        else log 'Connection failed'; touch "$STATE/attempt.failure"; fi
         cleanup || true
         trim_logs
         [ -f "$STATE/enabled" ] || break
@@ -224,7 +220,7 @@ supervisor(){
 }
 start_service(){
     [ -s "$CONFIG" ] || { echo 'No profile configured'; return 1; }
-    rm -f "$STATE/attempt.result" "$STATE/attempt.failure"
+    rm -f "$STATE/attempt.failure"
     touch "$STATE/enabled"
     nohup "$SELF" supervisor </dev/null >/dev/null 2>&1 &
     echo 'VPN start requested'

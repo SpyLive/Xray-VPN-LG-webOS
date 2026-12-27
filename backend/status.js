@@ -31,8 +31,7 @@ function collect(base, opts) {
     opts = opts || {};
     var proc = opts.proc || '/proc', sys = opts.sys || '/sys';
     var s = base+'/state', d = base+'/ui', desired = fs.existsSync(s+'/enabled');
-    var state = read(s+'/status').trim() || 'DIRECT', snap;
-    try { snap = JSON.parse(read(s+'/status.json')); if (snap.state === state) state = snap.state; } catch (e) {}
+    var state = read(s+'/status').trim() || 'DIRECT';
     var pid = read(s+'/xray.pid').trim(), alive = false, ram = 0;
     if (/^[1-9][0-9]*$/.test(pid)) {
         try { alive = fs.readlinkSync(proc+'/'+pid+'/exe') === base+'/bin/xray'; } catch (e) {}

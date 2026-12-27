@@ -53,7 +53,6 @@ sleep(){ command sleep 0.04; }
 boot_state
 connect_vpn
 [ "$(cat "$STATE/status")" = CONNECTED ]
-grep -q '"state":"CONNECTED"' "$STATE/status.json"
 [ -f "$T/half1" ] && [ -f "$T/half2" ] && dns_mounted
 [ "$(cat "$IPV6")" = 1 ]
 local_health

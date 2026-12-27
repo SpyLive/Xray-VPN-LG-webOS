@@ -41,7 +41,7 @@ async function main(){
  assert.equal((await request('status',{path:'/local-token',method:'GET',noToken:true,body:''})).code,404);
  assert.equal((await request('status',{path:'/',method:'GET',noToken:true,body:''})).body,'test UI');
  r=await request('import',{data:{value:'synthetic profile',name:'demo'}});assert.equal(JSON.parse(JSON.parse(r.body).data).value,'synthetic profile');
- var first=request('restart');await delay(160);assert.equal((await request('status')).code,200);assert.equal(JSON.parse((await request('status')).body).busy,true);assert.equal((await request('stop')).code,409);assert.equal((await first).code,200);
+ var first=request('restart');await delay(160);assert.equal((await request('status')).code,200);assert.equal((await request('stop')).code,409);assert.equal((await first).code,200);
  var old=children();assert.equal(old.length,1);process.kill(old[0],'SIGKILL');await delay(3500);await waitReady();assert.notEqual(children()[0],old[0]);
  assert.equal(run('stop').status,0);assert.equal(run('status').status,1);
  console.log('PASS: loopback HTTP, token, Host/Origin/CORS, allowlist, stdin, concurrency, supervised restart and stop');

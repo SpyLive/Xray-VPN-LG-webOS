@@ -10,9 +10,6 @@ function read(p){
     }
 }
 var storage=require('./storage'),write=storage.write;
-function json(p){
-    return JSON.parse(read(p));
-}
 function cmd(p,a,ms){
     var r=cp.spawnSync(p,a,{
         encoding:'utf8',
@@ -57,9 +54,6 @@ var profile=stats.profile;
 function proc(pid,exe){
     return /^[1-9][0-9]*$/.test(pid)&&read('/proc/'+pid+'/cmdline').indexOf(exe+'\u0000')!==-1;
 }
-function status(){
-    return stats.collect(B,{hook:process.env.XRAY_VPN_HOOK});
-}
 function test(cfg){
     var t=D+'/candidate-'+process.pid+'.json';
     write(t,JSON.stringify(cfg,null,2));
@@ -93,7 +87,7 @@ function activate(id){
                     ok=true;
                     break;
                 }
-                if(read(S+'/attempt.result').trim()==='FAILED'||fs.existsSync(S+'/attempt.failure'))break;
+                if(fs.existsSync(S+'/attempt.failure'))break;
                 cmd(process.env.XRAY_VPN_SLEEP||'/bin/sleep',['1'],3000);
             }
             if(!ok)throw new Error('Новый профиль не подключился; восстановлен предыдущий');
@@ -288,7 +282,6 @@ function panelStart(){
 }
 function run(a,d){
 
-    if(a==='status')return status();
 
     if(a==='logs')return {logs:service('logs').replace(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/ig,'[UUID]').slice(-12000)};
 

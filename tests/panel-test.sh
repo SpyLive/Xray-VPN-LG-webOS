@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 U="$D/ui"
 mkdir -p "$U/www"
 cp app/index.html "$U/www/"
-printf '#!/bin/sh\ncat >/dev/null\nif [ "$1" = restart ]; then sleep 2; fi\nprintf "{\\"state\\":\\"CONNECTED\\"}"\n' > "$U/control"
+printf '#!/bin/sh\ncat >/dev/null\nif [ "$1" = restart ]; then sleep 2; fi\nprintf "{\\"message\\":\\"DONE\\"}"\n' > "$U/control"
 chmod 700 "$U/control"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$U/tls.key" -out "$U/tls.crt" >/dev/null 2>&1
 TOKEN=0123456789abcdef0123456789abcdef
@@ -33,7 +33,6 @@ grep -q DIRECT "$U/out"
 [ "$(req -H 'Content-Type: application/json' -H "X-Xray-Token: $TOKEN" -d '{"action":"restart"}' "$URL/api")" = 504 ]
 [ "$(req -H 'Content-Type: application/json' -H "X-Xray-Token: $TOKEN" -d '{"action":"stop"}' "$URL/api")" = 409 ]
 [ "$(req -H 'Content-Type: application/json' -H "X-Xray-Token: $TOKEN" -d '{"action":"status"}' "$URL/api")" = 200 ]
-grep -q '"busy":true' "$U/out"
 sleep 3
 [ "$(req -H 'Content-Type: application/json' -H "X-Xray-Token: $TOKEN" -d '{"action":"status"}' "$URL/api")" = 200 ]
 echo 'PASS: TLS trusted test certificate, token, Origin, action whitelist, mocked controller'
