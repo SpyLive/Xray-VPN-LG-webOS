@@ -27,6 +27,7 @@ jobs:
           for script in build.sh scripts/fetch-core.sh backend/control backend/local-service backend/install.sh backend/payload/xray-vpn; do
             sh -n "$script"
           done
+          bash -n scripts/publish-release.sh
           node tests/model.test.js
           node tests/runtime.test.js
           node tests/controller.test.js
@@ -99,7 +100,7 @@ jobs:
         with:
           name: xray-vpn-webos-ipk
           path: dist
-      - name: Publish main prerelease and verify catalogs
+      - name: Publish main release and verify catalogs
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/publish-prerelease.sh
+        run: bash scripts/publish-release.sh
