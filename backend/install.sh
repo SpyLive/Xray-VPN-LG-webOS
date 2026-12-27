@@ -26,7 +26,7 @@ ensure_api(){
 # One update per installed release. Do not restart the tunnel on every launch.
 exec 8>"$D/install.lock"
 /usr/bin/flock -w 60 8
-if [ "$(cat "$D/release" 2>/dev/null)" = 1.1.1 ] && [ -x "$B/bin/xray" ] && [ -x "$D/control" ] && [ -x "$D/local-service" ] && [ -s "$D/local-api.js" ]; then ensure_api; echo UI_READY; exit 0; fi
+if [ "$(cat "$D/release" 2>/dev/null)" = 1.1.2 ] && [ -x "$B/bin/xray" ] && [ -x "$D/control" ] && [ -x "$D/local-service" ] && [ -s "$D/local-api.js" ]; then ensure_api; echo UI_READY; exit 0; fi
 if [ ! -x "$B/bin/xray" ]; then
     [ -s "$APP/backend/payload/xray" ] || { echo 'Missing ARMv7 Xray 26.10.21; install full package or supply existing binary'; exit 1; }
     echo "8a61913315449f3eca8ba0e8e7e4a3c36d764f42f8b7ebd62df7ea60de6d5d05  $APP/backend/payload/xray" | sha256sum -c - >/dev/null || { echo "Core checksum mismatch"; exit 1; }
@@ -45,38 +45,88 @@ if [ -s "$B/config/client.json" ]; then
         /usr/bin/node -e 'var f=require("fs"),b=process.argv[1];var c=JSON.parse(f.readFileSync(b+"/config/client.json","utf8"));f.writeFileSync(b+"/ui/profiles/original.json",JSON.stringify({name:"Original",config:c}),{mode:384});f.writeFileSync(b+"/ui/active","original",{mode:384});' "$B"
     fi
 fi
-# Stop old API supervisor before replacing its code, then serialize against profile operations.
-if [ -x "$D/local-service" ]; then "$D/local-service" stop; fi
+# Stage and validate all replaceable code before stopping any service.
+FILES="controller.js model.js panel.js runtime.js control local-api.js local-service QR-LICENSE.txt QRCode www"
+TX=$(mktemp -d "$B/.upgrade.XXXXXX")
+mkdir "$TX/new" "$TX/old"
+WAS=0
+KEEP=0
+API_STOPPED=0
+VPN_STOPPED=0
+SWAPPED=0
+COMMITTED=0
+HAD_HOOK=0
+API_HOOK=/var/lib/webosbrew/init.d/96-xray-vpn-api
+rollback(){
+    RC=$?
+    trap - EXIT INT TERM HUP
+    set +e
+    if [ "$COMMITTED" = 0 ]; then
+        FAILED=0
+        if [ "$SWAPPED" = 1 ]; then
+            # Stop any new API/VPN instance before restoring code.
+            if [ -x "$D/local-service" ]; then "$D/local-service" stop || FAILED=1; fi
+            if [ "$VPN_STOPPED" = 1 ] && [ -x "$B/bin/xray-vpn" ]; then "$B/bin/xray-vpn" stop >/dev/null || FAILED=1; fi
+            for f in $FILES release; do
+                rm -rf "$D/$f" || FAILED=1
+                if [ -e "$TX/old/$f" ]; then cp -pR "$TX/old/$f" "$D/$f" || FAILED=1; fi
+            done
+            if [ "$KEEP" = 0 ]; then
+                rm -f "$B/bin/xray-vpn" || FAILED=1
+                if [ -e "$TX/old/service" ]; then cp -p "$TX/old/service" "$B/bin/xray-vpn" || FAILED=1; fi
+            fi
+            if [ "$HAD_HOOK" = 1 ]; then cp -p "$TX/old/api-hook" "$API_HOOK" || FAILED=1
+            else rm -f "$API_HOOK" || FAILED=1; fi
+        fi
+        if [ "$VPN_STOPPED" = 1 ] && [ "$WAS" = 1 ] && [ -x "$B/bin/xray-vpn" ]; then
+            "$B/bin/xray-vpn" start 7>&- 8>&- >/dev/null || FAILED=1
+        fi
+        if [ "$API_STOPPED" = 1 ] && [ -x "$D/local-service" ]; then "$D/local-service" start 7>&- 8>&- || FAILED=1; fi
+        if [ "$FAILED" = 1 ]; then echo "Upgrade rollback incomplete; backup: $TX" >&2; exit 1; fi
+    fi
+    rm -rf "$TX"
+    exit "$RC"
+}
+trap rollback EXIT
+trap 'exit 1' INT TERM HUP
+for f in controller.js model.js panel.js runtime.js control local-api.js local-service QR-LICENSE.txt; do
+    cp "$APP/backend/$f" "$TX/new/$f"
+    chmod 600 "$TX/new/$f"
+done
+cp -R "$APP/backend/QRCode" "$TX/new/QRCode"
+chmod 600 "$TX/new/QRCode/"*.js
+mkdir "$TX/new/www"
+for f in index.html style.css ui.js icon.png; do cp "$APP/$f" "$TX/new/www/$f"; chmod 600 "$TX/new/www/$f"; done
+chmod 700 "$TX/new/control" "$TX/new/local-service"
+cp "$APP/backend/payload/xray-vpn" "$TX/new/service"
+chmod 700 "$TX/new/service"
+printf '%s\n' 1.1.2 > "$TX/new/release"
+# Stop the old API before taking the shared controller lock.
+if [ -x "$D/local-service" ]; then API_STOPPED=1; "$D/local-service" stop; fi
 if [ -x "$D/control" ]; then "$D/control" panel-stop >/dev/null 2>&1 || true; fi
 exec 7>"$D/control.lock"
 /usr/bin/flock -w 60 7
-WAS=0
-KEEP=0
-if { [ "$(cat "$D/release" 2>/dev/null)" = 1.0.2 ] || [ "$(cat "$D/release" 2>/dev/null)" = 1.0.3 ] || [ "$(cat "$D/release" 2>/dev/null)" = 1.0.4 ] || [ "$(cat "$D/release" 2>/dev/null)" = 1.1.0 ] || [ "$(cat "$D/release" 2>/dev/null)" = 1.1.1 ]; } && cmp -s "$APP/backend/payload/xray-vpn" "$B/bin/xray-vpn"; then KEEP=1; fi
+if cmp -s "$TX/new/service" "$B/bin/xray-vpn"; then KEEP=1; fi
 [ ! -f "$B/state/enabled" ] || WAS=1
+for f in $FILES release; do
+    if [ -e "$D/$f" ]; then cp -pR "$D/$f" "$TX/old/$f"; fi
+done
+if [ -e "$B/bin/xray-vpn" ]; then cp -p "$B/bin/xray-vpn" "$TX/old/service"; fi
+if [ -e "$API_HOOK" ]; then cp -p "$API_HOOK" "$TX/old/api-hook"; HAD_HOOK=1; fi
 if [ "$KEEP" = 0 ] && [ -x "$B/bin/xray-vpn" ]; then
-    [ -e "$B/bin/xray-vpn.pre-1.2.0" ] || cp -p "$B/bin/xray-vpn" "$B/bin/xray-vpn.pre-1.2.0"
+    VPN_STOPPED=1
     "$B/bin/xray-vpn" stop >/dev/null || { echo 'Old service failed to stop'; exit 1; }
 fi
-for f in controller.js model.js panel.js runtime.js control local-api.js local-service QR-LICENSE.txt; do
-    cp "$APP/backend/$f" "$D/$f.new"
-    chmod 600 "$D/$f.new"
-    mv "$D/$f.new" "$D/$f"
+SWAPPED=1
+for f in $FILES; do
+    rm -rf "$D/$f"
+    mv "$TX/new/$f" "$D/$f"
 done
-mkdir -p "$D/QRCode"
-cp "$APP/backend/QRCode/"*.js "$D/QRCode/"
-chmod 600 "$D/QRCode/"*.js
-chmod 700 "$D/control" "$D/local-service"
-for f in index.html style.css ui.js icon.png; do cp "$APP/$f" "$D/www/$f"; chmod 600 "$D/www/$f"; done
-if [ "$KEEP" = 0 ]; then
-    cp "$APP/backend/payload/xray-vpn" "$B/bin/xray-vpn.new"
-    chmod 700 "$B/bin/xray-vpn.new"
-    mv "$B/bin/xray-vpn.new" "$B/bin/xray-vpn"
-fi
-# Preserve prior autostart hook and enabled state. Fresh installation remains off until profile selection.
+if [ "$KEEP" = 0 ]; then mv "$TX/new/service" "$B/bin/xray-vpn"; fi
 if [ "$KEEP" = 0 ] && [ "$WAS" = 1 ]; then
     "$B/bin/xray-vpn" start 7>&- 8>&- >/dev/null
 fi
 ensure_api
-printf '%s\n' 1.1.1 > "$D/release"
+mv "$TX/new/release" "$D/release"
+COMMITTED=1
 echo UI_READY

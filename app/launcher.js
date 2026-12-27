@@ -12,7 +12,7 @@ function probe(callback){
  function finish(ok){if(done)return;done=true;clearTimeout(timer);img.onload=img.onerror=null;callback(ok);}
  img.onload=function(){finish(true);};img.onerror=function(){finish(false);};
  timer=setTimeout(function(){finish(false);},2500);
- img.src=BASE+'/ready-1.1.1.png'; // No CORS, token or privileged request.
+ img.src=BASE+'/ready-1.1.2.png'; // No CORS, token or privileged request.
 }
 function go(){location.replace(BASE+'/#local='+token);}
 function waitReady(n){

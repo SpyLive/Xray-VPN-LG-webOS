@@ -19,8 +19,22 @@ try{
  write(tmp+'/install.sh',installer,448);
  function install(){var r=cp.spawnSync('/bin/sh',[tmp+'/install.sh'],{encoding:'utf8',timeout:15000});assert.equal(r.status,0,r.stderr+' '+r.stdout);assert.ok(r.stdout.indexOf('UI_READY')>=0);}
  install();
- assert.equal(read(D+'/release').trim(),'1.1.1');assert.equal(read(D+'/active'),'original');assert.equal(read(D+'/profiles/original.json'),'synthetic profile');assert.equal(read(D+'/profiles/aaaaaaaaaaaaaaaaaaaaaaaa.json'),'synthetic other profile');assert.equal(read(B+'/config/client.json'),'{"test":"mock"}');assert.ok(fs.existsSync(B+'/state/enabled'));assert.ok(fs.existsSync(B+'/state/notifications'));assert.equal(read(hooks+'/95-xray-vpn'),'preserve existing hook');assert.ok(!fs.existsSync(tmp+'/vpn-calls'));
+ assert.equal(read(D+'/release').trim(),'1.1.2');assert.equal(read(D+'/active'),'original');assert.equal(read(D+'/profiles/original.json'),'synthetic profile');assert.equal(read(D+'/profiles/aaaaaaaaaaaaaaaaaaaaaaaa.json'),'synthetic other profile');assert.equal(read(B+'/config/client.json'),'{"test":"mock"}');assert.ok(fs.existsSync(B+'/state/enabled'));assert.ok(fs.existsSync(B+'/state/notifications'));assert.equal(read(hooks+'/95-xray-vpn'),'preserve existing hook');assert.ok(!fs.existsSync(tmp+'/vpn-calls'));
  var token=read(D+'/local-token');assert.ok(/^[a-f0-9]{64}$/.test(token.trim()));assert.equal(fs.statSync(D+'/local-token').mode&511,384);assert.ok(read(hooks+'/96-xray-vpn-api').indexOf(D+'/local-service start')>=0);assert.equal(read(tmp+'/api-calls'),'start\n');assert.equal(token,new Array(65).join('b')+'\n');
  install();assert.equal(read(D+'/local-token'),token);assert.equal(read(tmp+'/api-calls'),'start\nstart\n');assert.ok(!fs.existsSync(tmp+'/vpn-calls'));
+ // Fail after stopping the old VPN, swapping code and starting the new service.
+ write(D+'/release','1.1.1\n');
+ write(A+'/backend/payload/xray-vpn',vpn+'# changed\n',448);
+ write(A+'/backend/local-service','#!/bin/sh\n[ "$1" != start ]\n',448);
+ var failure=cp.spawnSync('/bin/sh',[tmp+'/install.sh'],{encoding:'utf8',timeout:15000});
+ assert.notEqual(failure.status,0);
+ assert.equal(read(D+'/release').trim(),'1.1.1');
+ assert.equal(read(B+'/bin/xray-vpn'),vpn);
+ assert.equal(read(D+'/local-token'),token);
+ assert.equal(read(D+'/profiles/original.json'),'synthetic profile');
+ assert.equal(read(B+'/config/client.json'),'{"test":"mock"}');
+ assert.ok(read(tmp+'/vpn-calls').endsWith('start\n'));
+ assert.ok(read(D+'/local-service').indexOf('/api-calls')>=0);
+ assert.ok(!fs.readdirSync(B).some(function(n){return n.indexOf('.upgrade.')===0;}));
  console.log('PASS: upgrade preserves profiles, active config, notification/autostart/desired state, token and running VPN; repeat install idempotent (mock TV)');
 }finally{fs.rmSync(tmp,{recursive:true,force:true});}

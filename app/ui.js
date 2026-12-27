@@ -19,7 +19,7 @@ function req(action,data,cb){
 }
 function bytes(n){n=Number(n)||0;return n>=1048576?(n/1048576).toFixed(2)+' МиБ':(n/1024).toFixed(1)+' КиБ';}
 function time(n){n=Math.max(0,Math.floor(n));return [Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(function(x){return ('0'+x).slice(-2);}).join(':');}
-function updateButtons(){var valid=!!selected,protectedId=selected==='original',active=selected===state.active;$('activate').disabled=!valid||active;$('rename').disabled=!valid||protectedId;$('edit').disabled=!valid||protectedId||active;$('remove').disabled=!valid||protectedId||active;$('export').disabled=!valid;}
+function updateButtons(){var damaged=(state.profiles||[]).some(function(p){return p.id===selected&&p.corrupt;}),valid=!!selected,protectedId=selected==='original',active=selected===state.active;$('activate').disabled=!valid||active||damaged;$('rename').disabled=!valid||protectedId||damaged;$('edit').disabled=!valid||protectedId||active||damaged;$('remove').disabled=!valid||protectedId||active;$('export').disabled=!valid||damaged;}
 function syncProfiles(){var bs=$('profiles').children;for(var i=0;i<bs.length;i++){var b=bs[i];b.className=(b.profileId===state.active?'active ':'')+(b.profileId===selected?'selected':'');b.textContent=b.profileName+(b.profileId===state.active?' ✓':'');}updateButtons();}
 function choose(id){selected=id;syncProfiles();}
 function name(){var p=state.profiles||[];for(var i=0;i<p.length;i++)if(p[i].id===selected)return p[i].name;return '';}
@@ -32,7 +32,7 @@ function render(r){
  text('uptime',r.since?'Сессия '+time(now/1000-r.since):'—');text('toggle',r.desired?'Отключить VPN':'Подключить');$('toggle').disabled=!r.desired&&!r.active;$('restart').disabled=!r.active;
  text('auto','Автозапуск: '+(r.autostart?'вкл.':'выкл.'));text('notify','Уведомления: '+(r.notifications?'вкл.':'выкл.'));
  var profiles=r.profiles||[];if(!profiles.some(function(p){return p.id===selected;}))selected=r.active||(profiles[0]&&profiles[0].id)||'';
- var signature=JSON.stringify(profiles);if(signature!==sig){sig=signature;var parent=$('profiles'),focused=document.activeElement&&document.activeElement.profileId,restore=null;while(parent.firstChild)parent.removeChild(parent.firstChild);profiles.forEach(function(p){var b=document.createElement('button');b.profileId=p.id;b.profileName=p.name;b.onfocus=function(){choose(p.id);};b.onclick=function(){choose(p.id);if(!manageMode&&p.id!==state.active)run('activate',{id:p.id});};parent.appendChild(b);if(focused===p.id)restore=b;});if(restore)restore.focus();}syncProfiles();
+ var signature=JSON.stringify(profiles);if(signature!==sig){sig=signature;var parent=$('profiles'),focused=document.activeElement&&document.activeElement.profileId,restore=null;while(parent.firstChild)parent.removeChild(parent.firstChild);profiles.forEach(function(p){var b=document.createElement('button');b.profileId=p.id;b.profileName=p.name;b.onfocus=function(){choose(p.id);};b.onclick=function(){choose(p.id);if(!manageMode&&!p.corrupt&&p.id!==state.active)run('activate',{id:p.id});};parent.appendChild(b);if(focused===p.id)restore=b;});if(restore)restore.focus();}syncProfiles();
 }
 function drawQR(rows){var c=$('qr'),ctx=c.getContext('2d'),n=rows.length,scale=Math.floor(c.width/(n+8)),offset=Math.floor((c.width-n*scale)/2);ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='#111';for(var y=0;y<n;y++)for(var x=0;x<n;x++)if(rows[y].charAt(x)==='1')ctx.fillRect(offset+x*scale,offset+y*scale,scale,scale);}
 function fieldLabel(id){var v=$(id).value||'';text(id+'Nav',id==='profileName'?(v||'Введите название'):(v?'Введено '+v.length+' символов':'Введите ссылку или JSON'));}
@@ -94,7 +94,7 @@ function bootstrap(){
  busy=true;inflight='status';msg('Проверка локального API…');
  req('status',{},function(e,r){
   busy=false;inflight='';
-  if(e||!r||!r.state||r.apiVersion!=='1.1.1'){ready=false;pending=null;text('state','Нет связи с локальным API');$('lamp').className='';msg(e||'Требуется обновление локальных компонентов');if(e==='Неверный локальный ключ')showLogin(e);return;}
+  if(e||!r||!r.state||r.apiVersion!=='1.1.2'){ready=false;pending=null;text('state','Нет связи с локальным API');$('lamp').className='';msg(e||'Требуется обновление локальных компонентов');if(e==='Неверный локальный ключ')showLogin(e);return;}
   ready=true;show('login',false);show('dash',true);render(r);msg('');if(pending){var q=pending;pending=null;run(q.a,q.d);}
  });
 }

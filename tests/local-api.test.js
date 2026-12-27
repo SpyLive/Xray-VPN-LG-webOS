@@ -22,7 +22,7 @@ async function main(){
  fs.writeFileSync(service,fs.readFileSync(src+'/local-service','utf8').replace('D=/media/developer/xray-vpn/ui','D='+tmp).replace('NODE=/usr/bin/node','NODE='+process.execPath),{mode:448});
  fs.writeFileSync(tmp+'/control','#!/bin/sh\nexec '+process.execPath+' '+tmp+'/mock.js "$@"\n',{mode:448});
  fs.writeFileSync(tmp+'/mock.js',"var fs=require('fs'),a=process.argv[2];var d=fs.readFileSync(0,'utf8');fs.appendFileSync("+JSON.stringify(tmp+'/calls')+",a+'\\n');if(a==='restart')setTimeout(function(){console.log(JSON.stringify({message:'done'}));},700);else console.log(JSON.stringify({state:'CONNECTED',action:a,data:d}));");
- assert.equal(run('start').status,0);var r=await waitReady();assert.equal(JSON.parse(r.body).apiVersion,'1.1.1');
+ assert.equal(run('start').status,0);var r=await waitReady();assert.equal(JSON.parse(r.body).apiVersion,'1.1.2');
  assert.equal(run('start').status,0);await delay(200);assert.equal(run('status').status,0);
  assert.equal((await request('status',{noToken:true})).code,401);
  assert.equal((await request('status',{headers:{'X-Xray-Token':'wrong'}})).code,401);
@@ -31,7 +31,7 @@ async function main(){
  assert.equal((await request('status',{headers:{Origin:'null'}})).code,403);
  assert.equal((await request('status',{headers:{Origin:'http://127.0.0.1:8767'}})).code,200);
  assert.equal((await request('status',{method:'OPTIONS',headers:{Origin:'null','Access-Control-Request-Method':'POST'},noToken:true,body:''})).code,403);
- assert.equal((await request('status',{path:'/ready-1.1.1.png',method:'GET',headers:{Origin:'null'},noToken:true,body:''})).code,200);
+ assert.equal((await request('status',{path:'/ready-1.1.2.png',method:'GET',headers:{Origin:'null'},noToken:true,body:''})).code,200);
  assert.equal((await request('status',{path:'/ready-1.1.0.png',method:'GET',noToken:true,body:''})).code,404);
  assert.equal((await request('exec',{data:{command:'id'}})).code,400);
  assert.equal((await request('activate',{data:{id:';id'}})).code,400);

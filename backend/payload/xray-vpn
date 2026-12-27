@@ -1,5 +1,5 @@
 #!/bin/sh
-VERSION=1.2.0
+VERSION=1.2.1
 BASE=/media/developer/xray-vpn
 BIN="$BASE/bin/xray"
 CONFIG="$BASE/config/client.json"
@@ -166,6 +166,7 @@ supervisor(){
     trap 'cleanup; rm -f "$STATE/supervisor.pid"' EXIT
     log "Supervisor started v$VERSION"
     while [ -f "$STATE/enabled" ]; do
+        trim_logs
         if ! cleanup; then sleep 3; continue; fi
         WAIT="$RETRY_INTERVAL"
         if connect_vpn; then
@@ -185,6 +186,7 @@ supervisor(){
             notify_state DIRECT
         else log 'Connection failed'; fi
         cleanup || true
+        trim_logs
         [ -f "$STATE/enabled" ] || break
         echo RETRYING > "$STATE/status"; sleep "$WAIT"
     done
