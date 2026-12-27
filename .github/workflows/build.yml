@@ -29,6 +29,7 @@ jobs:
           done
           bash -n scripts/publish-release.sh
           bash -n scripts/verify-latest-catalog.sh
+          bash -n scripts/sync-main-catalog.sh
           node tests/model.test.js
           node tests/runtime.test.js
           sh tests/watchdog-retry.test.sh
@@ -74,6 +75,7 @@ jobs:
           python3 scripts/homebrew-catalog.py "$ipk" dist/repo.json
           python3 tests/homebrew-catalog-test.py "$ipk" dist/repo.json
           bash tests/latest-catalog.test.sh "$ipk" dist/repo.json
+          bash tests/sync-main-catalog.test.sh dist/repo.json
           ar t "$ipk"
           dpkg-deb -I "$ipk"
           (cd dist && sha256sum ./*.ipk > SHA256SUMS.txt)
@@ -115,7 +117,7 @@ jobs:
         with:
           name: xray-vpn-webos-ipk
           path: dist
-      - name: Publish main release and verify Latest catalog
+      - name: Publish Latest release and sync public main catalog
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/publish-release.sh

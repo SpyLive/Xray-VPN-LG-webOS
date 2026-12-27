@@ -42,17 +42,17 @@ command -v openssl
 Постоянный каталог релизов из main:
 
 ```
-https://github.com/SpyLive/Xray-VPN-LG-webOS/releases/latest/download/repo.json
+https://raw.githubusercontent.com/SpyLive/Xray-VPN-LG-webOS/main/repo.json
 ```
 
-В Homebrew Channel: Settings → Repositories → Add repository, вставьте адрес, подтвердите Add repository. Обновите список приложений, найдите Xray VPN, нажмите Install или Update. Каталог берётся из Latest Release и перенаправляется на версию релиза; отдельный тег latest не требуется. Старые URL веток homebrew и homebrew-testing больше не обновляются. Доступный старый каталог можно временно использовать как резерв до проверки нового URL на телевизоре. На телевизоре сначала добавьте новый URL и проверьте загрузку каталога, затем удалите старый URL из Settings → Repositories. Не добавляйте оба каталога надолго: приложение может отображаться дважды. При ошибке загрузки на старом webOS оставьте прежний URL и сообщите о проблеме. Homebrew 0.7.3 может предлагать любую отличающуюся версию, не только более новую. Установка подтверждается вручную. После обновления откройте Xray VPN.
+В Homebrew Channel: Settings → Repositories → Add repository, вставьте адрес, подтвердите Add repository. Обновите список приложений, найдите Xray VPN, нажмите Install или Update. Каталог в main автоматически синхронизируется с проверенным Latest Release. Адрес assets вида releases/latest/download/repo.json не подходит для Homebrew 0.7.3: GitHub не возвращает необходимый CORS-заголовок; raw.githubusercontent.com отдаёт каталог напрямую с Access-Control-Allow-Origin: *. Сам IPK скачивается по ссылке на конкретный релиз и проверяется по SHA256. Старые URL веток homebrew и homebrew-testing больше не обновляются. Доступный старый каталог можно временно использовать как резерв до проверки нового URL на телевизоре. На телевизоре сначала добавьте новый URL и проверьте загрузку каталога, затем удалите старый URL из Settings → Repositories. Не добавляйте оба каталога надолго: приложение может отображаться дважды. При ошибке загрузки на старом webOS оставьте прежний URL и сообщите о проблеме. Homebrew 0.7.3 может предлагать любую отличающуюся версию, не только более новую. Установка подтверждается вручную. После обновления откройте Xray VPN.
 
 ### Добавление через SSH
 
 ```sh
 luna-send -n 1 -f \
   luna://com.webos.applicationManager/launch \
-  '{"id":"org.webosbrew.hbchannel","params":{"launchMode":"addRepository","url":"https://github.com/SpyLive/Xray-VPN-LG-webOS/releases/latest/download/repo.json"}}'
+  '{"id":"org.webosbrew.hbchannel","params":{"launchMode":"addRepository","url":"https://raw.githubusercontent.com/SpyLive/Xray-VPN-LG-webOS/main/repo.json"}}'
 ```
 
 Откроется диалог с заполненным адресом: нажмите Add repository на пульте. Не редактируйте SQLite Local Storage вручную. Dev Manager может использовать отдельный каталог.
@@ -116,7 +116,7 @@ B=/media/developer/xray-vpn
 
 ## 8. Сборка и тестирование
 
-На Linux: Python 3, Node.js, openssl, curl, ar. Выполните sh scripts/fetch-core.sh, затем sh build.sh. Сборщик проверяет SHA256 и ARM ELF; IPK использует совместимый legacy AR (без суффиксов / в именах членов) и USTAR. Python-сборщик также рассчитан на Python 2.7. GitHub Actions запускает тесты, собирает IPK и публикует обычный Release из main после успеха. IPK, SHA256SUMS.txt и repo.json загружаются в черновик релиза и проверяются до публикации Latest; после публикации CI проверяет публичный URL, редирект на версию, содержимое каталога и SHA256 IPK. Уже опубликованные версии не пересобираются в релизе и их теги не перемещаются. Не включайте рабочие профили, локальные ключи и логи в коммиты.
+На Linux: Python 3, Node.js, openssl, curl, ar. Выполните sh scripts/fetch-core.sh, затем sh build.sh. Сборщик проверяет SHA256 и ARM ELF; IPK использует совместимый legacy AR (без суффиксов / в именах членов) и USTAR. Python-сборщик также рассчитан на Python 2.7. GitHub Actions запускает тесты, собирает IPK и публикует обычный Release из main после успеха. IPK, SHA256SUMS.txt и repo.json загружаются в черновик релиза и проверяются до публикации Latest; после публикации CI проверяет публичный URL, редирект на версию, содержимое каталога и SHA256 IPK. Затем копирует проверенный repo.json в main (только при изменении) и проверяет публичный raw URL, HTTP 200 без редиректа, CORS и побайтовое совпадение с релизом. Уже опубликованные версии не пересобираются в релизе и их теги не перемещаются. Не включайте рабочие профили, локальные ключи и логи в коммиты.
 
 Переменные окружения `XRAY_VPN_*` предназначены только для изоляции тестовых путей и подмены команд; не задавайте их на рабочем телевизоре.
 

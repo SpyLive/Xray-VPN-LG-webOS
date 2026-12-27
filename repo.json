@@ -1,0 +1,21 @@
+{
+  "packages": [
+    {
+      "id": "org.xrayvpn.lg",
+      "title": "Xray VPN",
+      "shortDescription": "<p>Xray VPN — VPN-клиент для телевизоров LG с webOS 3.x (ARMv7) и root-доступом.</p><p>Поддерживает VLESS с XHTTP, TCP/RAW, WebSocket и gRPC, TLS/REALITY, импорт и выбор профилей.</p><p>Русский интерфейс, управление пультом, автозапуск, восстановление соединения, статистика трафика, диагностика и защищённая HTTPS-панель.</p><p>Для работы нужен собственный VPN-профиль. Приложение не содержит готовых серверов или ключей.</p>",
+      "iconUri": "https://raw.githubusercontent.com/SpyLive/Xray-VPN-LG-webOS/v1.1.4/app/icon.png",
+      "manifest": {
+        "id": "org.xrayvpn.lg",
+        "version": "1.1.4",
+        "rootRequired": true,
+        "sourceUrl": "https://github.com/SpyLive/Xray-VPN-LG-webOS",
+        "ipkUrl": "https://github.com/SpyLive/Xray-VPN-LG-webOS/releases/download/v1.1.4/org.xrayvpn.lg_1.1.4_all.ipk",
+        "ipkHash": {
+          "sha256": "eac5fe991afc83020c1d17e6f07c549c26e2639a2368d9627ee61f4770e717cd"
+        },
+        "ipkSize": 12781776
+      }
+    }
+  ]
+}
