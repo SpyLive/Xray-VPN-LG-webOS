@@ -226,7 +226,7 @@ refresh_public(){
 notify_state(){
     [ -f "$STATE/notifications" ] || return 0
     case "$1" in CONNECTED) M='Xray VPN: подключён';; *) M='Xray VPN: отключён';; esac
-    luna-send -w 2000 -n 1 luna://com.webos.notification/createToast "{\"message\":\"$M\"}" >/dev/null 2>&1 9>&- || true
+    luna-send -a org.xrayvpn.lg -w 2000 -n 1 luna://com.webos.notification/createToast "{\"sourceId\":\"org.xrayvpn.lg\",\"message\":\"$M\"}" >/dev/null 2>&1 9>&- || true
 }
 supervisor(){
     exec 9>"$STATE/supervisor.lock"; flock -n 9 || exit 0
