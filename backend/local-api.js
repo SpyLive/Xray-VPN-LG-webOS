@@ -1,57 +1,31 @@
 'use strict';
-// Local privileged API, separate from the temporary LAN HTTPS panel.
-var http=require('http'),fs=require('fs'),cp=require('child_process');
-var D='/media/developer/xray-vpn/ui',HOST='127.0.0.1',PORT=8767,ORIGIN='http://127.0.0.1:8767',VERSION='1.1.2';
+var http=require('http'), fs=require('fs'), common=require('./http-common');
+var D=process.env.XRAY_VPN_UI||'/media/developer/xray-vpn/ui';
+var HOST='127.0.0.1', PORT=8767, ORIGIN='http://127.0.0.1:8767';
+var version=fs.readFileSync(D+'/release','utf8').trim();
+if(!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version))throw Error('Invalid version');
 var token=fs.readFileSync(D+'/local-token','utf8').trim();
 if(!/^[a-f0-9]{64}$/.test(token))throw Error('Local token missing or invalid');
-var busy=false,actions=['status','start','stop','restart','enable','disable','notifications','logs','activate','import','edit','rename','delete','export','panel-start','panel-stop'];
-function equal(a,b){if(typeof a!=='string'||a.length!==b.length)return false;var s=0;for(var i=0;i<b.length;i++)s|=a.charCodeAt(i)^b.charCodeAt(i);return s===0;}
-function send(res,code,body){if(res.finished||res.destroyed)return;res.writeHead(code,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(body));}
-function validate(j){
- if(!j||typeof j!=='object'||Array.isArray(j)||actions.indexOf(j.action)<0)throw Error('Недопустимое действие');
- var d=j.data||{},a=j.action;
- if(typeof d!=='object'||Array.isArray(d))throw Error('Неверные данные');
- if(['activate','edit','rename','delete','export'].indexOf(a)>=0&&(typeof d.id!=='string'||! /^(original|[a-f0-9]{24})$/.test(d.id)))throw Error('Неверный профиль');
- if(['import','edit','rename'].indexOf(a)>=0&&d.name!==undefined&&(typeof d.name!=='string'||d.name.length>80))throw Error('Неверное имя');
- if(['import','edit'].indexOf(a)>=0&&(typeof d.value!=='string'||d.value.length>65536))throw Error('Неверный профиль');
- return {action:a,data:{id:d.id,name:d.name,value:d.value}};
-}
-function execute(j,res){
- var a=j.action,d=j.data,args=[a];if(a==='activate')args.push(d.id);
- busy=true;var ch,done=false,out='',overflow=false,timer;
- function complete(code,obj){if(done)return;done=true;clearTimeout(timer);busy=false;send(res,code,obj);}
- try{ch=cp.spawn(D+'/control',args,{stdio:['pipe','pipe','pipe']});}catch(e){complete(500,{error:'Служба недоступна'});return;}
- // Do not kill a controller transaction on client disconnect or timeout;
- // the existing flock and controller rollback must be allowed to finish.
- timer=setTimeout(function(){send(res,504,{error:'Команда ещё выполняется; проверьте статус позже'});},170000);
- ch.stderr.on('data',function(){});
- ch.stdout.on('data',function(c){if(overflow)return;out+=c;if(out.length>262144){overflow=true;out='';}});
- ch.on('error',function(){complete(500,{error:'Ошибка запуска службы'});});
- ch.on('close',function(code){if(overflow||code!==0){complete(500,{error:'Ошибка службы'});return;}try{var r=JSON.parse(out);if(!r||typeof r!=='object')throw Error('response');if(a==='status')r.apiVersion=VERSION;complete(r.error?400:200,r);}catch(e){complete(500,{error:'Ошибка ответа службы'});}});
- ch.stdin.on('error',function(){});
- ch.stdin.end(['import','edit','rename','delete','export'].indexOf(a)>=0?JSON.stringify(d):'');
-}
+var handle=common.api(D,version,true);
 var server=http.createServer(function(req,res){
- res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');res.setHeader('Referrer-Policy','no-referrer');res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'");
- var origin=req.headers.origin;
- if(req.connection.remoteAddress!==HOST||req.headers.host!==HOST+':'+PORT){send(res,403,{error:'Доступ запрещён'});return;}
- // Public, inert version probe: no data, no token, no CORS required.
- if(req.method==='GET'&&req.url==='/ready-1.1.2.png'){
-  var probe=fs.createReadStream(D+'/www/icon.png');probe.on('error',function(){if(!res.headersSent)send(res,404,{error:'Не найдено'});else res.end();});probe.on('open',function(){res.writeHead(200,{'Content-Type':'image/png'});probe.pipe(res);});return;
- }
- if(origin!==undefined&&origin!==ORIGIN){send(res,403,{error:'Доступ запрещён'});return;}
- var assets={'/':'index.html','/style.css':'style.css','/ui.js':'ui.js','/icon.png':'icon.png'};
- if(req.method==='GET'&&Object.prototype.hasOwnProperty.call(assets,req.url)){
-  var f=assets[req.url],types={html:'text/html; charset=utf-8',css:'text/css; charset=utf-8',js:'application/javascript; charset=utf-8',png:'image/png'};
-  var file=fs.createReadStream(D+'/www/'+f);file.on('error',function(){if(!res.headersSent)send(res,404,{error:'Не найдено'});else res.end();});file.on('open',function(){res.writeHead(200,{'Content-Type':types[f.split('.').pop()]});file.pipe(res);});return;
- }
- if(req.method!=='POST'||req.url!=='/api'||req.headers['content-type']!=='application/json'){send(res,404,{error:'Не найдено'});return;}
- if(!equal(req.headers['x-xray-token'],token)){send(res,401,{error:'Неверный локальный ключ'});return;}
- if(busy){send(res,409,{error:'Команда уже выполняется'});return;}
- var body='',len=0,ended=false,readTimer=setTimeout(function(){ended=true;send(res,408,{error:'Тайм-аут запроса'});req.destroy();},10000);
- req.setEncoding('utf8');req.on('error',function(){ended=true;clearTimeout(readTimer);});
- req.on('close',function(){clearTimeout(readTimer);});
- req.on('data',function(c){if(ended)return;len+=Buffer.byteLength(c);if(len>131072){ended=true;clearTimeout(readTimer);send(res,413,{error:'Слишком большой запрос'});req.destroy();}else body+=c;});
- req.on('end',function(){clearTimeout(readTimer);if(ended)return;if(busy){send(res,409,{error:'Команда уже выполняется'});return;}var j;try{j=validate(JSON.parse(body));}catch(e){send(res,400,{error:'Неверный запрос'});return;}execute(j,res);});
+    common.headers(res);
+    if(req.connection.remoteAddress!==HOST||req.headers.host!==HOST+':'+PORT){
+        common.send(res,403,{error:'Доступ запрещён'});return;
+    }
+    // Public, inert version probe: no data, no token, no CORS required.
+    if(req.method==='GET'&&req.url==='/ready-'+version+'.png'){common.asset(D,req,res,true);return;}
+    if(req.headers.origin!==undefined&&req.headers.origin!==ORIGIN){
+        common.send(res,403,{error:'Доступ запрещён'});return;
+    }
+    if(common.asset(D,req,res,false))return;
+    if(req.method!=='POST'||req.url!=='/api'||req.headers['content-type']!=='application/json'){
+        common.send(res,404,{error:'Не найдено'});return;
+    }
+    if(!common.equal(req.headers['x-xray-token'],token)){
+        common.send(res,401,{error:'Неверный локальный ключ'});return;
+    }
+    handle(req,res);
 });
-server.maxConnections=16;server.setTimeout(180000);server.listen(PORT,HOST);
+server.maxConnections=16;
+server.setTimeout(180000);
+server.listen(PORT,HOST);

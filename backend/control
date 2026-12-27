@@ -1,4 +1,4 @@
 #!/bin/sh
 umask 077
-D=/media/developer/xray-vpn/ui
+D=${XRAY_VPN_UI:-/media/developer/xray-vpn/ui}
 exec /usr/bin/flock -o -w 60 "$D/control.lock" /usr/bin/node "$D/controller.js" "$@"

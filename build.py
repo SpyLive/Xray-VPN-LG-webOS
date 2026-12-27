@@ -44,6 +44,10 @@ def build():
         os.makedirs(pkg);os.makedirs(ctrl)
         shutil.copytree(os.path.join(BASE,'app'),app)
         shutil.copytree(os.path.join(BASE,'backend'),os.path.join(app,'backend'))
+        for name in ('index.html','launcher.html','ui.js','launcher.js'):
+            p=os.path.join(app,name)
+            with open(p,'rb') as f: content=f.read()
+            with open(p,'wb') as f: f.write(content.replace(b'__APP_VERSION__',VERSION.encode('ascii')))
         for p in ['backend/control','backend/local-service','backend/install.sh','backend/payload/xray-vpn','backend/payload/xray']:os.chmod(os.path.join(app,p),0o700 if p.endswith('/xray') else 0o755)
         with open(os.path.join(pkg,'packageinfo.json'),'w') as f:json.dump(dict(id='org.xrayvpn.lg',version=VERSION,app='org.xrayvpn.lg'),f)
         n=sum(os.path.getsize(os.path.join(root,x)) for root,dirs,files in os.walk(data) for x in files)

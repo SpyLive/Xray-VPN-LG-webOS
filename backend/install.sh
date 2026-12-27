@@ -1,12 +1,16 @@
 #!/bin/sh
 set -eu
 umask 077
-B=/media/developer/xray-vpn
-APP=/media/developer/apps/usr/palm/applications/org.xrayvpn.lg
+B=${XRAY_VPN_BASE:-/media/developer/xray-vpn}
+APP=${XRAY_VPN_APP:-/media/developer/apps/usr/palm/applications/org.xrayvpn.lg}
 D="$B/ui"
+HOOK_DIR=${XRAY_VPN_HOOK_DIR:-/var/lib/webosbrew/init.d}
+NODE=${XRAY_VPN_NODE:-/usr/bin/node}
+TUN_DEVICE=${XRAY_VPN_TUN_DEVICE:-/dev/net/tun}
+VERSION=$("$NODE" -e 'var v=require(process.argv[1]).version;if(!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(v))process.exit(1);console.log(v)' "$APP/appinfo.json")
 [ "$(id -u)" = 0 ] || { echo 'Root required'; exit 1; }
-[ -x /usr/bin/node ] && [ -x /usr/bin/flock ] || { echo 'Node/flock required'; exit 1; }
-[ -c /dev/net/tun ] || { echo 'TUN unavailable'; exit 1; }
+[ -x "$NODE" ] && [ -x /usr/bin/flock ] || { echo 'Node/flock required'; exit 1; }
+[ -c "$TUN_DEVICE" ] || { echo 'TUN unavailable'; exit 1; }
 [ ! -L "$B" ] && [ ! -L "$D" ] || exit 1
 mkdir -p "$B/bin" "$B/config" "$B/state" "$B/log" "$D/profiles" "$D/www"
 chmod 700 "$B" "$B/config" "$B/state" "$D" "$D/profiles" "$D/www"
@@ -14,19 +18,19 @@ chmod 700 "$B" "$B/config" "$B/state" "$D" "$D/profiles" "$D/www"
 ensure_api(){
     [ ! -L "$D/local-token" ] || exit 1
     if [ ! -s "$D/local-token" ]; then
-        /usr/bin/node -e 'var f=require("fs"),c=require("crypto"),p=process.argv[1];f.writeFileSync(p+".new",c.randomBytes(32).toString("hex")+"\n",{mode:384});f.renameSync(p+".new",p);' "$D/local-token"
+        "$NODE" -e 'var f=require("fs"),c=require("crypto"),p=process.argv[1];f.writeFileSync(p+".new",c.randomBytes(32).toString("hex")+"\n",{mode:384});f.renameSync(p+".new",p);' "$D/local-token"
     fi
     chmod 600 "$D/local-token"
-    mkdir -p /var/lib/webosbrew/init.d
-    printf '#!/bin/sh\n%s start\n' "$D/local-service" > /var/lib/webosbrew/init.d/96-xray-vpn-api.new
-    chmod 755 /var/lib/webosbrew/init.d/96-xray-vpn-api.new
-    mv /var/lib/webosbrew/init.d/96-xray-vpn-api.new /var/lib/webosbrew/init.d/96-xray-vpn-api
+    mkdir -p "$HOOK_DIR"
+    printf '#!/bin/sh\n%s start\n' "$D/local-service" > "$HOOK_DIR"/96-xray-vpn-api.new
+    chmod 755 "$HOOK_DIR"/96-xray-vpn-api.new
+    mv "$HOOK_DIR"/96-xray-vpn-api.new "$HOOK_DIR"/96-xray-vpn-api
     "$D/local-service" start 7>&- 8>&-
 }
 # One update per installed release. Do not restart the tunnel on every launch.
 exec 8>"$D/install.lock"
 /usr/bin/flock -w 60 8
-if [ "$(cat "$D/release" 2>/dev/null)" = 1.1.2 ] && [ -x "$B/bin/xray" ] && [ -x "$D/control" ] && [ -x "$D/local-service" ] && [ -s "$D/local-api.js" ]; then ensure_api; echo UI_READY; exit 0; fi
+if [ "$(cat "$D/release" 2>/dev/null)" = "$VERSION" ] && [ -x "$B/bin/xray" ] && [ -x "$D/control" ] && [ -x "$D/local-service" ] && [ -s "$D/local-api.js" ]; then ensure_api; echo UI_READY; exit 0; fi
 if [ ! -x "$B/bin/xray" ]; then
     [ -s "$APP/backend/payload/xray" ] || { echo 'Missing ARMv7 Xray 26.10.21; install full package or supply existing binary'; exit 1; }
     echo "8a61913315449f3eca8ba0e8e7e4a3c36d764f42f8b7ebd62df7ea60de6d5d05  $APP/backend/payload/xray" | sha256sum -c - >/dev/null || { echo "Core checksum mismatch"; exit 1; }
@@ -42,11 +46,11 @@ if [ -s "$B/config/client.json" ]; then
     "$B/bin/xray" run -test -c "$B/config/client.json" > "$D/install.log" 2>&1 || { echo 'Existing config validation failed'; exit 1; }
     chmod 600 "$B/config/client.json"
     if [ ! -e "$D/profiles/original.json" ]; then
-        /usr/bin/node -e 'var f=require("fs"),b=process.argv[1];var c=JSON.parse(f.readFileSync(b+"/config/client.json","utf8"));f.writeFileSync(b+"/ui/profiles/original.json",JSON.stringify({name:"Original",config:c}),{mode:384});f.writeFileSync(b+"/ui/active","original",{mode:384});' "$B"
+        "$NODE" -e 'var f=require("fs"),b=process.argv[1];var c=JSON.parse(f.readFileSync(b+"/config/client.json","utf8"));f.writeFileSync(b+"/ui/profiles/original.json",JSON.stringify({name:"Original",config:c}),{mode:384});f.writeFileSync(b+"/ui/active","original",{mode:384});' "$B"
     fi
 fi
 # Stage and validate all replaceable code before stopping any service.
-FILES="controller.js model.js panel.js runtime.js control local-api.js local-service QR-LICENSE.txt QRCode www"
+FILES="controller.js model.js panel.js runtime.js status.js storage.js http-common.js control local-api.js local-service QR-LICENSE.txt QRCode www"
 TX=$(mktemp -d "$B/.upgrade.XXXXXX")
 mkdir "$TX/new" "$TX/old"
 WAS=0
@@ -56,7 +60,7 @@ VPN_STOPPED=0
 SWAPPED=0
 COMMITTED=0
 HAD_HOOK=0
-API_HOOK=/var/lib/webosbrew/init.d/96-xray-vpn-api
+API_HOOK="$HOOK_DIR/96-xray-vpn-api"
 rollback(){
     RC=$?
     trap - EXIT INT TERM HUP
@@ -89,7 +93,7 @@ rollback(){
 }
 trap rollback EXIT
 trap 'exit 1' INT TERM HUP
-for f in controller.js model.js panel.js runtime.js control local-api.js local-service QR-LICENSE.txt; do
+for f in controller.js model.js panel.js runtime.js status.js storage.js http-common.js control local-api.js local-service QR-LICENSE.txt; do
     cp "$APP/backend/$f" "$TX/new/$f"
     chmod 600 "$TX/new/$f"
 done
@@ -100,7 +104,7 @@ for f in index.html style.css ui.js icon.png; do cp "$APP/$f" "$TX/new/www/$f"; 
 chmod 700 "$TX/new/control" "$TX/new/local-service"
 cp "$APP/backend/payload/xray-vpn" "$TX/new/service"
 chmod 700 "$TX/new/service"
-printf '%s\n' 1.1.2 > "$TX/new/release"
+printf '%s\n' "$VERSION" > "$TX/new/release"
 # Stop the old API before taking the shared controller lock.
 if [ -x "$D/local-service" ]; then API_STOPPED=1; "$D/local-service" stop; fi
 if [ -x "$D/control" ]; then "$D/control" panel-stop >/dev/null 2>&1 || true; fi
@@ -126,7 +130,7 @@ if [ "$KEEP" = 0 ]; then mv "$TX/new/service" "$B/bin/xray-vpn"; fi
 if [ "$KEEP" = 0 ] && [ "$WAS" = 1 ]; then
     "$B/bin/xray-vpn" start 7>&- 8>&- >/dev/null
 fi
-ensure_api
 mv "$TX/new/release" "$D/release"
+ensure_api
 COMMITTED=1
 echo UI_READY

@@ -11,9 +11,13 @@ chmod 700 "$D/control"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout "$D/tls.key" -out "$D/tls.crt" >/dev/null 2>&1
 TOKEN=0123456789abcdef0123456789abcdef
 node -e 'console.log(JSON.stringify({ip:"127.0.0.1",wan:"lo",token:process.argv[1],expires:Date.now()+60000}))' "$TOKEN" > "$D/panel-auth.json"
-# Adapt only test path and network watcher (not available on this host).
-sed "s|/media/developer/xray-vpn/ui|$D|g;s|},170000);|},200);|;s|setInterval(function(){var r=cp.spawnSync.*|setTimeout(function(){server.close();process.exit(0);},60000);|" backend/panel.js > "$D/panel.js"
-node "$D/panel.js" > "$D/log" 2>&1 & P=$!
+# Real HTTPS, no source substitutions. Simulate the interface address via a test executable.
+cp backend/panel.js backend/http-common.js backend/status.js "$D/"
+echo 1.1.3 > "$D/release"
+printf '#!/bin/sh\necho "inet 127.0.0.1/8"\n' > "$D/ip"
+chmod 700 "$D/ip"
+node -e 'var f=require("fs"),p=process.argv[1],j=JSON.parse(f.readFileSync(p));j.ipcmd=process.argv[2];f.writeFileSync(p,JSON.stringify(j))' "$D/panel-auth.json" "$D/ip"
+XRAY_VPN_UI="$D" XRAY_VPN_REQUEST_TIMEOUT=200 node "$D/panel.js" > "$D/log" 2>&1 & P=$!
 sleep 1
 URL=https://127.0.0.1:8766
 req(){ curl -sS --cacert "$D/tls.crt" -o "$D/out" -w '%{http_code}' "$@"; }
@@ -22,11 +26,13 @@ req(){ curl -sS --cacert "$D/tls.crt" -o "$D/out" -w '%{http_code}' "$@"; }
 [ "$(req -H 'Content-Type: application/json' -H "X-Xray-Token: $TOKEN" -H 'Origin: https://example.org' -d '{"action":"status"}' "$URL/api")" = 403 ]
 [ "$(req -H 'Content-Type: application/json' -H "X-Xray-Token: $TOKEN" -d '{"action":"shell"}' "$URL/api")" = 400 ]
 [ "$(req -H 'Content-Type: application/json' -H "X-Xray-Token: $TOKEN" -d '{"action":"status"}' "$URL/api")" = 200 ]
-grep -q CONNECTED "$D/out"
+grep -q DIRECT "$D/out"
 [ "$(req "$URL/style.css")" = 404 ]
 [ "$(req "$URL/")" = 200 ]
 [ "$(req -H 'Content-Type: application/json' -H "X-Xray-Token: $TOKEN" -d '{"action":"restart"}' "$URL/api")" = 504 ]
 [ "$(req -H 'Content-Type: application/json' -H "X-Xray-Token: $TOKEN" -d '{"action":"stop"}' "$URL/api")" = 409 ]
+[ "$(req -H 'Content-Type: application/json' -H "X-Xray-Token: $TOKEN" -d '{"action":"status"}' "$URL/api")" = 200 ]
+grep -q '"busy":true' "$D/out"
 sleep 3
 [ "$(req -H 'Content-Type: application/json' -H "X-Xray-Token: $TOKEN" -d '{"action":"status"}' "$URL/api")" = 200 ]
 echo 'PASS: TLS trusted test certificate, token, Origin, action whitelist, mocked controller'

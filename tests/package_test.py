@@ -28,6 +28,11 @@ with tarfile.open(fileobj=io.BytesIO(parts['data.tar.gz']),mode='r:gz') as t:
  assert t.getmember(app+'backend/payload/xray').mode==0o700
  assert t.getmember(app+'backend/local-service').mode==0o755
  assert t.getmember(app+'backend/local-api.js').isfile()
+ assert t.getmember(app+'backend/status.js').isfile()
+ assert t.getmember(app+'backend/http-common.js').isfile()
+ for n in ('index.html','launcher.html','ui.js','launcher.js'):
+  text=t.extractfile(app+n).read()
+  assert b'__APP_VERSION__' not in text and version.encode() in text
  info=json.load(t.extractfile(app+'appinfo.json')); assert info['version']==version and info['main']=='launcher.html'
  assert b'id="dash"' not in t.extractfile(app+'launcher.html').read()
  assert b'PalmServiceBridge' not in t.extractfile(app+'ui.js').read()

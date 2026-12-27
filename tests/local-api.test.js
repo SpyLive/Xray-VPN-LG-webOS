@@ -18,11 +18,12 @@ async function waitReady(){for(var i=0;i<60;i++){try{var r=await request('status
 function children(){var p=Number(fs.readFileSync(tmp+'/local-supervisor.pid','utf8').trim());return cp.execFileSync('ps',['-eo','pid=,ppid=,args='],{encoding:'utf8'}).split('\n').map(function(l){return l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);}).filter(function(m){return m&&Number(m[2])===p&&m[3].indexOf(tmp+'/local-api.js')>=0;}).map(function(m){return Number(m[1]);});}
 async function main(){
  fs.writeFileSync(tmp+'/local-token',key+'\n',{mode:384});fs.mkdirSync(tmp+'/www');fs.writeFileSync(tmp+'/www/index.html','test UI');fs.copyFileSync(path.join(__dirname,'../app/icon.png'),tmp+'/www/icon.png');
- fs.writeFileSync(tmp+'/local-api.js',fs.readFileSync(src+'/local-api.js','utf8').replace("D='/media/developer/xray-vpn/ui'","D="+JSON.stringify(tmp)));
- fs.writeFileSync(service,fs.readFileSync(src+'/local-service','utf8').replace('D=/media/developer/xray-vpn/ui','D='+tmp).replace('NODE=/usr/bin/node','NODE='+process.execPath),{mode:448});
+ ['local-api.js','http-common.js','status.js'].forEach(function(n){fs.copyFileSync(src+'/'+n,tmp+'/'+n);});
+ fs.writeFileSync(tmp+'/release','1.1.3');process.env.XRAY_VPN_UI=tmp;process.env.XRAY_VPN_NODE=process.execPath;
+ fs.writeFileSync(service,fs.readFileSync(src+'/local-service','utf8'),{mode:448});
  fs.writeFileSync(tmp+'/control','#!/bin/sh\nexec '+process.execPath+' '+tmp+'/mock.js "$@"\n',{mode:448});
  fs.writeFileSync(tmp+'/mock.js',"var fs=require('fs'),a=process.argv[2];var d=fs.readFileSync(0,'utf8');fs.appendFileSync("+JSON.stringify(tmp+'/calls')+",a+'\\n');if(a==='restart')setTimeout(function(){console.log(JSON.stringify({message:'done'}));},700);else console.log(JSON.stringify({state:'CONNECTED',action:a,data:d}));");
- assert.equal(run('start').status,0);var r=await waitReady();assert.equal(JSON.parse(r.body).apiVersion,'1.1.2');
+ assert.equal(run('start').status,0);var r=await waitReady();assert.equal(JSON.parse(r.body).apiVersion,'1.1.3');
  assert.equal(run('start').status,0);await delay(200);assert.equal(run('status').status,0);
  assert.equal((await request('status',{noToken:true})).code,401);
  assert.equal((await request('status',{headers:{'X-Xray-Token':'wrong'}})).code,401);
@@ -31,7 +32,7 @@ async function main(){
  assert.equal((await request('status',{headers:{Origin:'null'}})).code,403);
  assert.equal((await request('status',{headers:{Origin:'http://127.0.0.1:8767'}})).code,200);
  assert.equal((await request('status',{method:'OPTIONS',headers:{Origin:'null','Access-Control-Request-Method':'POST'},noToken:true,body:''})).code,403);
- assert.equal((await request('status',{path:'/ready-1.1.2.png',method:'GET',headers:{Origin:'null'},noToken:true,body:''})).code,200);
+ assert.equal((await request('status',{path:'/ready-1.1.3.png',method:'GET',headers:{Origin:'null'},noToken:true,body:''})).code,200);
  assert.equal((await request('status',{path:'/ready-1.1.0.png',method:'GET',noToken:true,body:''})).code,404);
  assert.equal((await request('exec',{data:{command:'id'}})).code,400);
  assert.equal((await request('activate',{data:{id:';id'}})).code,400);
@@ -39,7 +40,7 @@ async function main(){
  assert.equal((await request('status',{path:'/local-token',method:'GET',noToken:true,body:''})).code,404);
  assert.equal((await request('status',{path:'/',method:'GET',noToken:true,body:''})).body,'test UI');
  r=await request('import',{data:{value:'synthetic profile',name:'demo'}});assert.equal(JSON.parse(JSON.parse(r.body).data).value,'synthetic profile');
- var first=request('restart');await delay(160);assert.equal((await request('stop')).code,409);assert.equal((await first).code,200);
+ var first=request('restart');await delay(160);assert.equal((await request('status')).code,200);assert.equal(JSON.parse((await request('status')).body).busy,true);assert.equal((await request('stop')).code,409);assert.equal((await first).code,200);
  var old=children();assert.equal(old.length,1);process.kill(old[0],'SIGKILL');await delay(3500);await waitReady();assert.notEqual(children()[0],old[0]);
  assert.equal(run('stop').status,0);assert.equal(run('status').status,1);
  console.log('PASS: loopback HTTP, token, Host/Origin/CORS, allowlist, stdin, concurrency, supervised restart and stop');
