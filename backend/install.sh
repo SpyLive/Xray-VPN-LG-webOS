@@ -1,6 +1,8 @@
 #!/bin/sh
 set -eu
 umask 077
+# Fixed marker: diagnostic only, never contains device data.
+printf "XRAY_SETUP_BEGIN\n"
 B=${XRAY_VPN_BASE:-/media/developer/xray-vpn}
 APP=${XRAY_VPN_APP:-/media/developer/apps/usr/palm/applications/org.xrayvpn.lg}
 D="$B/ui"
