@@ -7,15 +7,28 @@ D="$B/ui"
 HOOK_DIR=${XRAY_VPN_HOOK_DIR:-/var/lib/webosbrew/init.d}
 NODE=${XRAY_VPN_NODE:-/usr/bin/node}
 TUN_DEVICE=${XRAY_VPN_TUN_DEVICE:-/dev/net/tun}
-VERSION=$("$NODE" -e 'var v=require(process.argv[1]).version;if(!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(v))process.exit(1);console.log(v)' "$APP/appinfo.json")
+# Publish fixed phase identifiers for the launcher, never configuration or keys.
+INSTALL_STAGE=root
+setup_exit(){
+    RC=$?
+    if [ "$RC" != 0 ]; then printf 'XRAY_SETUP_ERROR:%s\n' "$INSTALL_STAGE"; fi
+    exit "$RC"
+}
+trap setup_exit EXIT
 [ "$(id -u)" = 0 ] || { echo 'Root required'; exit 1; }
+INSTALL_STAGE=requirements
 [ -x "$NODE" ] && [ -x /usr/bin/flock ] || { echo 'Node/flock required'; exit 1; }
+INSTALL_STAGE=manifest
+VERSION=$("$NODE" -e 'var v=require(process.argv[1]).version;if(!/^[0-9]+\.[0-9]+\.[0-9]+$/.test(v))process.exit(1);console.log(v)' "$APP/appinfo.json")
+INSTALL_STAGE=tun
 [ -c "$TUN_DEVICE" ] || { echo 'TUN unavailable'; exit 1; }
+INSTALL_STAGE=directories
 [ ! -L "$B" ] && [ ! -L "$D" ] || exit 1
 mkdir -p "$B/bin" "$B/config" "$B/state" "$B/log" "$D/profiles" "$D/www"
 chmod 700 "$B" "$B/config" "$B/state" "$D" "$D/profiles" "$D/www"
 # Generate a per-device capability; never package or overwrite it on update.
 ensure_api(){
+    INSTALL_STAGE=api
     [ ! -L "$D/local-token" ] || exit 1
     if [ ! -s "$D/local-token" ]; then
         "$NODE" -e 'var f=require("fs"),c=require("crypto"),p=process.argv[1];f.writeFileSync(p+".new",c.randomBytes(32).toString("hex")+"\n",{mode:384});f.renameSync(p+".new",p);' "$D/local-token"
@@ -28,9 +41,11 @@ ensure_api(){
     "$D/local-service" start 7>&- 8>&-
 }
 # One update per installed release. Do not restart the tunnel on every launch.
+INSTALL_STAGE=lock
 exec 8>"$D/install.lock"
 /usr/bin/flock -w 60 8
 if [ "$(cat "$D/release" 2>/dev/null)" = "$VERSION" ] && [ -x "$B/bin/xray" ] && [ -x "$D/control" ] && [ -x "$D/local-service" ] && [ -s "$D/local-api.js" ]; then ensure_api; echo UI_READY; exit 0; fi
+INSTALL_STAGE=core
 if [ ! -x "$B/bin/xray" ]; then
     [ -s "$APP/backend/payload/xray" ] || { echo 'Missing ARMv7 Xray 26.10.21; install full package or supply existing binary'; exit 1; }
     echo "8a61913315449f3eca8ba0e8e7e4a3c36d764f42f8b7ebd62df7ea60de6d5d05  $APP/backend/payload/xray" | sha256sum -c - >/dev/null || { echo "Core checksum mismatch"; exit 1; }
@@ -40,7 +55,9 @@ if [ ! -x "$B/bin/xray" ]; then
     mv "$B/bin/xray.new" "$B/bin/xray"
 fi
 "$B/bin/xray" version | grep -q 'Xray 26\.10\.21 ' || { echo 'Xray 26.10.21 required'; exit 1; }
+INSTALL_STAGE=lock
 /usr/bin/flock -o -w 2 "$D/control.lock" /bin/true
+INSTALL_STAGE=config
 sh -n "$APP/backend/payload/xray-vpn"
 if [ -s "$B/config/client.json" ]; then
     "$B/bin/xray" run -test -c "$B/config/client.json" > "$D/install.log" 2>&1 || { echo 'Existing config validation failed'; exit 1; }
@@ -50,6 +67,7 @@ if [ -s "$B/config/client.json" ]; then
     fi
 fi
 # Stage and validate all replaceable code before stopping any service.
+INSTALL_STAGE=stage
 FILES="controller.js model.js panel.js runtime.js status.js storage.js http-common.js control local-api.js local-service QR-LICENSE.txt QRCode www"
 TX=$(mktemp -d "$B/.upgrade.XXXXXX")
 mkdir "$TX/new" "$TX/old"
@@ -65,6 +83,7 @@ VPN_HOOK="$HOOK_DIR/95-xray-vpn"
 HAD_VPN_HOOK=0
 rollback(){
     RC=$?
+    if [ "$RC" != 0 ]; then printf 'XRAY_SETUP_ERROR:%s\n' "$INSTALL_STAGE"; fi
     trap - EXIT INT TERM HUP
     set +e
     if [ "$COMMITTED" = 0 ]; then
@@ -109,6 +128,7 @@ cp "$APP/backend/payload/xray-vpn" "$TX/new/service"
 chmod 700 "$TX/new/service"
 printf '%s\n' "$VERSION" > "$TX/new/release"
 # Stop the old API before taking the shared controller lock.
+INSTALL_STAGE=upgrade
 if [ -x "$D/local-service" ]; then API_STOPPED=1; "$D/local-service" stop; fi
 if [ -x "$D/control" ]; then "$D/control" panel-stop >/dev/null 2>&1 || true; fi
 exec 7>"$D/control.lock"

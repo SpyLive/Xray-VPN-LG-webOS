@@ -283,7 +283,7 @@ function panelStart(){
 function run(a,d){
 
 
-    if(a==='logs')return {logs:service('logs').replace(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/ig,'[UUID]').slice(-12000)};
+    if(a==='logs')return {logs:(read(D+'/lifecycle.log').slice(-4000)+'\n'+service('logs')).replace(/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/ig,'[UUID]').slice(-12000)};
 
     if(a==='activate')return activate(d.id);
 

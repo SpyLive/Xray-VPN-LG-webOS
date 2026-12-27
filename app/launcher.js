@@ -78,7 +78,38 @@
             fail('API не запустился. Проверьте службу через SSH или повторите восстановление.');
         });
     }
-    function provision(){
+    // Only display known setup stages and a numeric IPC code. Never display
+    // raw stdout/stderr (the same response can contain the local capability).
+    function setupError(r){
+        var stages={
+            root:'Homebrew не предоставил root-доступ.',
+            requirements:'Не найдены Node.js или flock.',
+            manifest:'Не удалось прочитать версию установленного приложения.',
+            tun:'Недоступно устройство TUN.',
+            directories:'Не удалось подготовить каталог приложения.',
+            lock:'Установка уже выполняется или блокировка недоступна.',
+            core:'Не удалось проверить или установить Xray-core.',
+            config:'Не удалось проверить существующий профиль.',
+            stage:'Не удалось подготовить файлы обновления.',
+            upgrade:'Не удалось обновить службу. Проверьте состояние предыдущей версии.',
+            api:'Не удалось запустить локальный API.'
+        };
+        var out=typeof r.stdoutString==='string'?r.stdoutString:'';
+        var m=out.match(/(?:^|\n)XRAY_SETUP_ERROR:([a-z]+)(?:\r?\n|$)/);
+        var code=String(r.errorCode===undefined?'':r.errorCode);
+        var suffix=/^-?[0-9]{1,9}$/.test(code)?' (код '+code+')':'';
+        if(m&&Object.prototype.hasOwnProperty.call(stages,m[1]))return stages[m[1]]+suffix;
+        var err=typeof r.errorText==='string'?r.errorText:'';
+        if(/permission denied|not permitted|access denied|not authorized/i.test(err))return 'Homebrew отклонил запрос установки. Проверьте доступность Homebrew и его настройки.'+suffix;
+        if(/service.*(not exist|not found|not available)|unknown method/i.test(err))return 'Служба Homebrew IPC недоступна.'+suffix;
+        return 'Homebrew IPC не подтвердил установку.'+suffix+' Откройте Homebrew и повторите восстановление.';
+    }
+    function transient(r){
+        return typeof r.errorText==='string'&&
+            /service.*(not exist|not found|not available|not registered)|service unavailable/i.test(r.errorText)&&
+            !/permission|denied|authorized/i.test(r.errorText);
+    }
+    function provision(retry){
 
         if(busy)return;
         loading('Установка или восстановление локальных компонентов…');
@@ -104,7 +135,7 @@
 
         timer=setTimeout(function(){
             var b=bridge;
-            finish('Homebrew IPC не отвечает. Выполните установку через SSH.','');
+            finish('Homebrew IPC не отвечает. Откройте Homebrew и повторите восстановление.','');
             try{
                 if(b&&b.cancel)b.cancel();
             }catch(e){
@@ -121,12 +152,22 @@
                     finish('Некорректный ответ Homebrew IPC','');
                     return;
                 }
-                finish(r.returnValue?null:'Ошибка Homebrew IPC',r.stdoutString||'');
+                if(!r||typeof r!=='object'){finish('Некорректный ответ Homebrew IPC','');return;}
+                // Service registration can lag behind app launch on older TVs.
+                // Retry a transient transport failure once; never retry a denial.
+                if(r.returnValue!==true&&!retry&&transient(r)){
+                    if(done)return;
+                    done=true;clearTimeout(timer);bridge=null;
+                    loading('Ожидание запуска Homebrew…');
+                    setTimeout(function(){busy=false;provision(true);},2000);
+                    return;
+                }
+                finish(r.returnValue===true?null:setupError(r),typeof r.stdoutString==='string'?r.stdoutString:'');
             };
 
-            bridge.call('luna://org.webosbrew.hbchannel.service/exec',JSON.stringify({command:'/bin/sh /media/developer/apps/usr/palm/applications/org.xrayvpn.lg/backend/install.sh && cat /media/developer/xray-vpn/ui/local-token'}));
+            bridge.call('luna://org.webosbrew.hbchannel.service/exec',JSON.stringify({command:'export PATH=/usr/sbin:/usr/bin:/sbin:/bin; /bin/sh /media/developer/apps/usr/palm/applications/org.xrayvpn.lg/backend/install.sh && cat /media/developer/xray-vpn/ui/local-token'}));
         }catch(e){
-            finish('Homebrew IPC недоступен. Используйте SSH.','');
+            finish('Homebrew IPC недоступен. Откройте Homebrew и повторите восстановление.','');
         }
     }
     function start(auto){
@@ -151,7 +192,7 @@
     $('retry').onclick=function(){
         start(false);
     };
-    $('repair').onclick=provision;
+    $('repair').onclick=function(){provision(false);};
     $('connect').onclick=function(){
         if(busy)return;
         var v=$('key').value.trim();
