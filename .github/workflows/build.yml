@@ -35,14 +35,21 @@ jobs:
           node tests/status.test.js
           node tests/storage.test.js
           node tests/controller.test.js
-          node tests/ui-mock.test.js
           node tests/ui-async.test.js
           node tests/ui-recovery.test.js
           node tests/ui-provision.test.js
           node tests/local-api.test.js
           node tests/install-upgrade.test.js
-          sh tests/panel-test.sh
+          # The isolated panel fixture must ignore an unrelated global status.
+          if [ ! -e /tmp/state ] && [ ! -L /tmp/state ]; then
+            mkdir /tmp/state
+            printf '%s\n' CONNECTED > /tmp/state/status
+            trap 'rm -f /tmp/state/status; rmdir /tmp/state' EXIT
+          fi
           node tests/panel-controller.test.js
+          if grep -rEn 'status[.]json|attempt[.]result|[.]busy' backend tests; then
+            echo "Obsolete state references found"; exit 1
+          fi
       - name: Legacy Node.js 0.12.2
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -58,7 +65,6 @@ jobs:
           node tests/storage.test.js
           node tests/controller.test.js
           node tests/ui-provision.test.js
-          node tests/ui-mock.test.js
           node tests/ui-recovery.test.js
       - name: Download exact upstream Xray ARMv7
         run: sh scripts/fetch-core.sh

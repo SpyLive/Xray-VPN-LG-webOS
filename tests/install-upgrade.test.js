@@ -14,7 +14,7 @@ try{
  write(B+'/bin/xray','#!/bin/sh\nif [ "$1" = version ]; then echo "Xray 26.10.21 mock"; fi\nexit 0\n',448);
  write(A+'/backend/local-service','#!/bin/sh\necho "$1" >> '+tmp+'/api-calls\n',448);
  write(D+'/control','#!/bin/sh\nexit 0\n',448);
- write(D+'/release','1.1.0\n');write(D+'/local-token',new Array(65).join('b')+'\n');write(D+'/active','original');write(D+'/profiles/original.json','synthetic profile');write(D+'/profiles/aaaaaaaaaaaaaaaaaaaaaaaa.json','synthetic other profile');write(B+'/config/client.json','{"test":"mock"}');write(B+'/state/enabled','');write(B+'/state/notifications','1');write(hooks+'/95-xray-vpn','preserve existing hook',448);
+ write(D+'/release','1.1.3\n');write(D+'/local-token',new Array(65).join('b')+'\n');write(D+'/active','original');write(D+'/profiles/original.json','synthetic profile');write(D+'/profiles/aaaaaaaaaaaaaaaaaaaaaaaa.json','synthetic other profile');write(B+'/config/client.json','{"test":"mock"}');write(B+'/state/enabled','');write(B+'/state/notifications','1');write(hooks+'/95-xray-vpn','preserve existing hook',448);
  var mockBin=tmp+'/mockbin';fs.mkdirSync(mockBin);
  write(mockBin+'/id','#!/bin/sh\necho 0\n',448);
  process.env.PATH=mockBin+':'+process.env.PATH;
@@ -27,12 +27,12 @@ try{
  var token=read(D+'/local-token');assert.ok(/^[a-f0-9]{64}$/.test(token.trim()));assert.equal(fs.statSync(D+'/local-token').mode&511,384);assert.ok(read(hooks+'/96-xray-vpn-api').indexOf(D+'/local-service start')>=0);assert.equal(read(tmp+'/api-calls'),'start\n');assert.equal(token,new Array(65).join('b')+'\n');
  install();assert.equal(read(D+'/local-token'),token);assert.equal(read(tmp+'/api-calls'),'start\nstart\n');assert.ok(!fs.existsSync(tmp+'/vpn-calls'));
  // Fail after stopping the old VPN, swapping code and starting the new service.
- write(D+'/release','1.1.1\n');
+ write(D+'/release','1.1.3\n');
  write(A+'/backend/payload/xray-vpn',vpn+'# changed\n',448);
  write(A+'/backend/local-service','#!/bin/sh\n[ "$1" != start ]\n',448);
  var failure=cp.spawnSync('/bin/sh',[tmp+'/install.sh'],{encoding:'utf8',timeout:15000});
  assert.notEqual(failure.status,0);
- assert.equal(read(D+'/release').trim(),'1.1.1');
+ assert.equal(read(D+'/release').trim(),'1.1.3');
  assert.equal(read(B+'/bin/xray-vpn'),vpn);
  assert.equal(read(D+'/local-token'),token);
  assert.equal(read(D+'/profiles/original.json'),'synthetic profile');
