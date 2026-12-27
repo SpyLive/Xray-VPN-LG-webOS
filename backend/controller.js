@@ -2,7 +2,18 @@
 var fs=require('fs'),cp=require('child_process'),crypto=require('crypto'),model=require('./model'),QR=require('./QRCode');
 var B='/media/developer/xray-vpn',D=B+'/ui',S=B+'/state',C=B+'/config/client.json',V=B+'/bin/xray-vpn',P=D+'/profiles',NODE='/usr/bin/node';
 function read(p){try{return fs.readFileSync(p,'utf8');}catch(e){return '';}}
-function write(p,s){var t=p+'.new-'+process.pid;fs.writeFileSync(t,s,{mode:384});fs.renameSync(t,p);}
+function write(p,s){
+ var t=p+'.new-'+crypto.randomBytes(8).toString('hex'),fd;
+ try{
+  fd=fs.openSync(t,'wx',384);
+  var b=new Buffer(s,'utf8'),n=0;while(n<b.length){var w=fs.writeSync(fd,b,n,b.length-n,null);if(!w)throw Error('Ошибка записи');n+=w;}fs.fsyncSync(fd);fs.closeSync(fd);fd=undefined;
+  fs.renameSync(t,p);
+  fd=fs.openSync(require('path').dirname(p),'r');fs.fsyncSync(fd);
+ }finally{
+  if(fd!==undefined)fs.closeSync(fd);
+  try{fs.unlinkSync(t);}catch(e){if(e.code!=='ENOENT')throw e;}
+ }
+}
 function json(p){return JSON.parse(read(p));}
 function cmd(p,a,ms){var r=cp.spawnSync(p,a,{encoding:'utf8',timeout:ms||60000,maxBuffer:512*1024});if(r.error||r.status!==0)throw new Error('Команда завершилась ошибкой: '+p);return r.stdout||'';}
 function service(a){return cmd(V,[a]);}
@@ -11,22 +22,36 @@ function panelCmd(p,a,ms){var r=cp.spawnSync(p,a,{encoding:'utf8',timeout:ms||10
 function autoEnabled(){try{return !!(fs.statSync('/var/lib/webosbrew/init.d/95-xray-vpn').mode&73);}catch(e){return false;}}
 
 function profileId(id){if(id!=='original'&&!/^[a-f0-9]{24}$/.test(id))throw new Error('Неверный профиль');return id;}
-function list(){return fs.readdirSync(P).filter(function(n){return /^(original|[a-f0-9]{24})\.json$/.test(n);}).map(function(n){var j=json(P+'/'+n);return {id:n.slice(0,-5),name:j.name};});}
+function profile(p){
+ var j=json(p);
+ if(!j||typeof j.name!=='string'||!j.name||!j.config||!Array.isArray(j.config.outbounds)||!j.config.outbounds[0])throw Error('Повреждённый профиль');
+ var o=j.config.outbounds[0],v=o.settings&&o.settings.vnext&&o.settings.vnext[0];
+ if(o.protocol!=='vless'||!v||typeof v.address!=='string'||!v.users||!v.users[0]||typeof v.users[0].id!=='string')throw Error('Повреждённый профиль');
+ return j;
+}
+function list(){
+ return fs.readdirSync(P).filter(function(n){return /^(original|[a-f0-9]{24})\.json$/.test(n);}).map(function(n){
+  var id=n.slice(0,-5);
+  try{return {id:id,name:profile(P+'/'+n).name};}
+  catch(e){return {id:id,name:'Повреждённый профиль ('+id+')',corrupt:true};}
+ });
+}
 function proc(pid,exe){return /^[1-9][0-9]*$/.test(pid)&&read('/proc/'+pid+'/cmdline').indexOf(exe+'\u0000')!==-1;}
 function status(){
  var out=service('status'),m=function(re){var a=out.match(re);return a?a[1]:'';},state=m(/^State: (.*)$/m),running=/^Xray: RUNNING/m.test(out),v={address:'',port:''};
  if(state==='CONNECTED'&&(!running||out.indexOf('0.0.0.0/1 dev xray0')<0||out.indexOf('128.0.0.0/1 dev xray0')<0))state='DEGRADED';
- if(fs.existsSync(C))v=json(C).outbounds[0].settings.vnext[0];
+ if(fs.existsSync(C)){try{v=json(C).outbounds[0].settings.vnext[0];}catch(e){state='DEGRADED';}}
  var ip=m(/^Server IPv4: (.*)$/m),since=Number(read(S+'/connected.since'))||0;
  return {state:state||'DIRECT',desired:fs.existsSync(S+'/enabled'),autostart:autoEnabled(),domain:v.address,endpoint:v.address?((state==='CONNECTED'&&ip&&ip!=='UNKNOWN'?ip:v.address)+':'+v.port):'',publicIP:state==='CONNECTED'?(read(S+'/public.ip').trim()||''):'',ramKB:Number(m(/VmRSS:\s*(\d+)/)),rx:Number(read('/sys/class/net/xray0/statistics/rx_bytes')),tx:Number(read('/sys/class/net/xray0/statistics/tx_bytes')),since:since,profiles:list(),active:read(D+'/active').trim(),notifications:fs.existsSync(S+'/notifications')};
 }
 function test(cfg){var t=D+'/candidate-'+process.pid+'.json';write(t,JSON.stringify(cfg,null,2));try{cmd(B+'/bin/xray',['run','-test','-c',t],30000);}finally{fs.unlinkSync(t);}}
 function activate(id){
- id=profileId(id);var p=json(P+'/'+id+'.json'),cfg=p.config,was=fs.existsSync(S+'/enabled'),old=read(C),oldActive=read(D+'/active');
- test(cfg);service('stop');
+ id=profileId(id);var p=profile(P+'/'+id+'.json'),cfg=p.config,was=fs.existsSync(S+'/enabled'),old=read(C),oldActive=read(D+'/active');
+ test(cfg);
  try{
+  service('stop');
   write(C,JSON.stringify(cfg,null,2));write(D+'/active',id);
-  if(was){service('start');var until=Date.now()+45000,ok=false;while(Date.now()<until){if(read(S+'/status').trim()==='CONNECTED'){ok=true;break;}cmd('/bin/sleep',['1'],3000);}if(!ok)throw new Error('Новый профиль не подключился; восстановлен предыдущий');}
+  if(was){service('start');var until=Date.now()+90000,ok=false;while(Date.now()<until){if(read(S+'/status').trim()==='CONNECTED'){ok=true;break;}cmd('/bin/sleep',['1'],3000);}if(!ok)throw new Error('Новый профиль не подключился; восстановлен предыдущий');}
  }catch(e){try{service('stop');if(old)write(C,old);else if(fs.existsSync(C))fs.unlinkSync(C);write(D+'/active',oldActive);if(was&&old)service('start');}catch(rollback){throw new Error('Ошибка отката: проверьте службу через SSH');}throw e;}
  return {active:id,message:was?'Профиль подключён':'Профиль выбран. Подключите VPN.'};
 }
@@ -41,7 +66,8 @@ function importProfile(d,edit){
  if(!d||typeof d.value!=='string'||!d.value.trim())throw new Error('Введите VLESS-ссылку или JSON');
  var name=nameFor(d),p=model.canonical(d.value),id=edit?profileId(d.id):crypto.randomBytes(12).toString('hex'),file=P+'/'+id+'.json';
  if(edit&&(id==='original'||read(D+'/active').trim()===id||!fs.existsSync(file)))throw new Error('Редактировать можно только неактивный профиль, кроме исходного');
- var template=fs.existsSync(P+'/original.json')?json(P+'/original.json').config:p.config;
+ var template=p.config;
+ if(fs.existsSync(P+'/original.json'))try{template=profile(P+'/original.json').config;}catch(e){/* Preserve damaged original; new profile uses safe defaults. */}
  if(!Array.isArray(template.outbounds)||template.outbounds.length!==1||template.outbounds[0].protocol!=='vless')throw new Error('Исходная конфигурация не соответствует одному VLESS outbound');
  var outbound=p.config.outbounds[0];outbound.tag=template.outbounds[0].tag||'vpn';
  if(template.outbounds[0].streamSettings&&template.outbounds[0].streamSettings.sockopt)outbound.streamSettings.sockopt=template.outbounds[0].streamSettings.sockopt;
@@ -49,11 +75,12 @@ function importProfile(d,edit){
  return {message:edit?'Профиль обновлён':'Профиль импортирован. Выберите его в списке.'};
 }
 function manage(a,d){
- var id=profileId(d.id),f=P+'/'+id+'.json',p=json(f);
+ var id=profileId(d.id),f=P+'/'+id+'.json';
+ if(a==='delete'){if(id==='original'||read(D+'/active').trim()===id)throw new Error('Нельзя удалить активный или исходный профиль');fs.unlinkSync(f);return {message:'Профиль удалён'};}
+ var p=profile(f);
  if(a==='export')return {value:JSON.stringify(p.config.outbounds[0],null,2),name:p.name};
  if(id==='original')throw new Error('Исходный профиль защищён');
  if(a==='rename'){p.name=nameFor(d);write(f,JSON.stringify(p));return {message:'Профиль переименован'};}
- if(a==='delete'){if(read(D+'/active').trim()===id)throw new Error('Нельзя удалить активный профиль');fs.unlinkSync(f);return {message:'Профиль удалён'};}
  throw new Error('Неизвестная команда');
 }
 function panelStop(){

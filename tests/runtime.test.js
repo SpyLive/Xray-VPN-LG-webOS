@@ -1,5 +1,5 @@
 'use strict';
-var fs=require('fs'),os=require('os'),path=require('path'),cp=require('child_process'),assert=require('assert'),m=require('../backend/model'),base=path.join(__dirname,'../backend'),tmp=fs.mkdtempSync(path.join(os.tmpdir(),'xray-check-'));
+var fs=require('fs'),os=require('os'),path=require('path'),cp=require('child_process'),assert=require('assert'),m=require('../backend/model'),base=path.join(__dirname,'../backend'),tmp=path.join(os.tmpdir(),'xray-check-'+require('crypto').randomBytes(8).toString('hex'));fs.mkdirSync(tmp,448);
 var input=tmp+'/client.json',output=tmp+'/runtime.json',id='01234567-89ab-cdef-0123-456789abcdef';
 try{
  var cfg=m.canonical('vless://'+id+'@example.org:443?security=tls&type=xhttp&mode=packet-up&sni=example.org&extra='+encodeURIComponent(JSON.stringify({xmux:{maxConnections:1}}))).config;

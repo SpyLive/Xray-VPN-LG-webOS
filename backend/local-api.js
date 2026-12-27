@@ -1,7 +1,7 @@
 'use strict';
 // Local privileged API, separate from the temporary LAN HTTPS panel.
 var http=require('http'),fs=require('fs'),cp=require('child_process');
-var D='/media/developer/xray-vpn/ui',HOST='127.0.0.1',PORT=8767,ORIGIN='http://127.0.0.1:8767',VERSION='1.1.1';
+var D='/media/developer/xray-vpn/ui',HOST='127.0.0.1',PORT=8767,ORIGIN='http://127.0.0.1:8767',VERSION='1.1.2';
 var token=fs.readFileSync(D+'/local-token','utf8').trim();
 if(!/^[a-f0-9]{64}$/.test(token))throw Error('Local token missing or invalid');
 var busy=false,actions=['status','start','stop','restart','enable','disable','notifications','logs','activate','import','edit','rename','delete','export','panel-start','panel-stop'];
@@ -36,7 +36,7 @@ var server=http.createServer(function(req,res){
  var origin=req.headers.origin;
  if(req.connection.remoteAddress!==HOST||req.headers.host!==HOST+':'+PORT){send(res,403,{error:'Доступ запрещён'});return;}
  // Public, inert version probe: no data, no token, no CORS required.
- if(req.method==='GET'&&req.url==='/ready-1.1.1.png'){
+ if(req.method==='GET'&&req.url==='/ready-1.1.2.png'){
   var probe=fs.createReadStream(D+'/www/icon.png');probe.on('error',function(){if(!res.headersSent)send(res,404,{error:'Не найдено'});else res.end();});probe.on('open',function(){res.writeHead(200,{'Content-Type':'image/png'});probe.pipe(res);});return;
  }
  if(origin!==undefined&&origin!==ORIGIN){send(res,403,{error:'Доступ запрещён'});return;}

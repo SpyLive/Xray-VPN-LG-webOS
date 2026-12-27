@@ -35,26 +35,6 @@ if gh release view "$tag" -R "$repo" --json isDraft,isPrerelease >/tmp/xray-rele
     existing_sha=$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)
     if [[ "$existing_sha" != "$GITHUB_SHA" ]]; then
         if [[ "$GITHUB_REF_TYPE" == branch ]] && git merge-base --is-ancestor "$existing_sha" HEAD; then
-            # One-time promotion explicitly approved after the owner's TV test.
-            # Only the existing immutable v1.1.1 assets may be promoted.
-            if [[ "$tag" == v1.1.1 && "$existing_sha" == 9864b28f4d9ecb3411a41219ce6515202964db0f ]] && jq -e '.isPrerelease == true and .isDraft == false' /tmp/xray-release.json >/dev/null; then
-                mkdir -p /tmp/xray-promotion
-                for asset in "$ipk" repo.json SHA256SUMS.txt; do
-                    curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 180 --proto '=https' --proto-redir '=https' "$base/$asset" -o "/tmp/xray-promotion/$asset"
-                    cmp "dist/$asset" "/tmp/xray-promotion/$asset"
-                done
-                (cd /tmp/xray-promotion && sha256sum -c SHA256SUMS.txt)
-                echo "a22e4036e59afd761d58b61a0f7e3e75215b46d124587e0854d1bc58943cea46  /tmp/xray-promotion/$ipk" | sha256sum -c -
-                for feed in homebrew homebrew-testing; do
-                    curl -fsSL --retry 5 --retry-all-errors --connect-timeout 15 --max-time 60 "https://raw.githubusercontent.com/$repo/$feed/repo.json" -o /tmp/xray-promotion/feed.json
-                    cmp dist/repo.json /tmp/xray-promotion/feed.json
-                done
-                gh release edit "$tag" -R "$repo" --title "Xray VPN LG webOS $tag" --prerelease=false --latest --notes "Automated build and host-side tests passed. The project owner confirmed successful operation on a physical LG webOS television. Other models and firmware revisions are not individually certified. Existing IPK, tag and SHA256 are unchanged."
-                gh release view "$tag" -R "$repo" --json isDraft,isPrerelease,name | jq -e '.isDraft == false and .isPrerelease == false and .name == "Xray VPN LG webOS v1.1.1"'
-                gh api "repos/$repo/releases/latest" --jq .tag_name | grep -Fx "$tag"
-                echo "Promoted existing $tag without changing assets"
-                exit 0
-            fi
             echo "Version $tag already published; bump app version for a new release"; exit 0
         fi
         exit 1
