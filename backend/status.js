@@ -32,6 +32,11 @@ function collect(base, opts) {
     var proc = opts.proc || '/proc', sys = opts.sys || '/sys';
     var s = base+'/state', d = base+'/ui', desired = fs.existsSync(s+'/enabled');
     var state = read(s+'/status').trim() || 'DIRECT';
+    var spid=read(s+'/supervisor.pid').trim(), supervised=false;
+    if (/^[1-9][0-9]*$/.test(spid) && Number(spid)>1) {
+        var argv=read(proc+'/'+spid+'/cmdline').split('\u0000');
+        supervised=argv.indexOf(base+'/bin/xray-vpn')>=0 && argv.indexOf('supervisor')>=0;
+    }
     var pid = read(s+'/xray.pid').trim(), alive = false, ram = 0;
     if (/^[1-9][0-9]*$/.test(pid)) {
         try { alive = fs.readlinkSync(proc+'/'+pid+'/exe') === base+'/bin/xray'; } catch (e) {}
@@ -41,7 +46,7 @@ function collect(base, opts) {
     if (state === 'CONNECTED') {
         var routes = read(proc+'/net/route').split('\n').map(function (row) { return row.trim().split(/\s+/); });
         var half = function (dest) { return routes.some(function (r) { return r[0]==='xray0' && r[1]===dest && r[7]==='00000080' && (parseInt(r[3],16)&1); }); };
-        if (!alive || !half('00000000') || !half('00000080') || !desired) state = 'DEGRADED';
+        if (!supervised || !alive || !half('00000000') || !half('00000080') || !desired) state = 'DEGRADED';
     }
     var v = {};
     if (fs.existsSync(base+'/config/client.json')) {
@@ -49,7 +54,7 @@ function collect(base, opts) {
         catch (e) { state = 'DEGRADED'; }
     }
     var ip = read(s+'/server.ip').trim();
-    return {state:state, desired:desired, autostart:autoEnabled(opts.hook||'/var/lib/webosbrew/init.d/95-xray-vpn'),
+    return {state:state, desired:desired, supervisorRunning:supervised, autostart:autoEnabled(opts.hook||'/var/lib/webosbrew/init.d/95-xray-vpn'),
         domain:v.address||'', endpoint:v.address?((state==='CONNECTED'&&ip?ip:v.address)+':'+v.port):'',
         publicIP:state==='CONNECTED'?read(s+'/public.ip').trim():'', ramKB:ram,
         rx:Number(read(sys+'/class/net/xray0/statistics/rx_bytes'))||0,

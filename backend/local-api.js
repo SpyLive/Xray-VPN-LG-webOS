@@ -1,5 +1,5 @@
 'use strict';
-var http=require('http'), fs=require('fs'), common=require('./http-common');
+var http=require('http'), fs=require('fs'), cp=require('child_process'), common=require('./http-common');
 var D=process.env.XRAY_VPN_UI||'/media/developer/xray-vpn/ui';
 var HOST='127.0.0.1', PORT=8767, ORIGIN='http://127.0.0.1:8767';
 var version=fs.readFileSync(D+'/release','utf8').trim();
@@ -28,4 +28,22 @@ var server=http.createServer(function(req,res){
 });
 server.maxConnections=16;
 server.setTimeout(180000);
-server.listen(PORT,HOST);
+// Independent, low-frequency recovery of the VPN supervisor. The same lock
+// used by the controller serializes this with stop, activation and installation.
+// No HTTP action exposes this internal command.
+var pending=false;
+function recoverVPN(){
+    if(pending)return;
+    var service=require('path').dirname(D)+'/bin/xray-vpn', child;
+    if(!fs.existsSync(service))return;
+    pending=true;
+    try{
+        child=cp.spawn('/usr/bin/flock',['-n','-o',D+'/control.lock',service,'ensure'],{stdio:'ignore'});
+        child.on('error',function(){pending=false;});
+        child.on('close',function(){pending=false;});
+    }catch(e){pending=false;}
+}
+server.listen(PORT,HOST,function(){
+    recoverVPN();
+    setInterval(recoverVPN,10000);
+});

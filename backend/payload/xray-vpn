@@ -1,5 +1,5 @@
 #!/bin/sh
-VERSION=1.2.3
+VERSION=1.2.4
 # XRAY_VPN_* overrides are for isolated test fixtures, not production configuration.
 BASE=${XRAY_VPN_BASE:-/media/developer/xray-vpn}
 BIN="$BASE/bin/xray"
@@ -17,6 +17,7 @@ NODE=${XRAY_VPN_NODE:-/usr/bin/node}
 TUN=xray0
 CHECK_INTERVAL=3
 RETRY_INTERVAL=10
+WAKE_GAP=12
 umask 077
 mkdir -p "$STATE" "$LOG"
 set_state(){
@@ -33,6 +34,52 @@ boot_state(){
         rm -f "$STATE/routes-owned" "$STATE/dns-owned" "$STATE/server-route.owned" "$STATE/ipv6.previous" "$STATE/xray.pid" "$STATE/public.ip" "$STATE/connected.since"
     fi
     printf '%s\n' "$BOOT" > "$STATE/boot.id"
+}
+# Separate user intent from the kernel cleanup boot marker. Standby keeps
+# the same boot ID; a real reboot applies the configured autostart policy.
+remember_intent_boot(){
+    IB=$(cat "$PROC/sys/kernel/random/boot_id" 2>/dev/null || true)
+    [ -n "$IB" ] || return 0
+    [ "$(cat "$STATE/intent.boot" 2>/dev/null || true)" != "$IB" ] || return 0
+    printf '%s\n' "$IB" > "$STATE/intent.boot.new" &&
+        mv "$STATE/intent.boot.new" "$STATE/intent.boot"
+}
+boot_intent(){
+    IB=$(cat "$PROC/sys/kernel/random/boot_id" 2>/dev/null || true)
+    [ -n "$IB" ] || return 0
+    PREV=$(cat "$STATE/intent.boot" 2>/dev/null || true)
+    # Migration: the old service already records the kernel boot ID.
+    [ -n "$PREV" ] || PREV=$(cat "$STATE/boot.id" 2>/dev/null || true)
+    if [ -n "$PREV" ] && [ "$PREV" != "$IB" ]; then
+        if [ -x "$HOOK" ] && [ -s "$CONFIG" ]; then
+            touch "$STATE/enabled" || return 1
+        else
+            rm -f "$STATE/enabled" || return 1
+            boot_state && set_state DIRECT || return 1
+        fi
+    fi
+    remember_intent_boot
+}
+supervisor_alive(){
+    SPID=$(cat "$STATE/supervisor.pid" 2>/dev/null || true)
+    case "$SPID" in ''|*[!0-9]*) return 1;; esac
+    [ "$SPID" -gt 1 ] && [ -r "$PROC/$SPID/cmdline" ] &&
+        tr '\000' '\n' < "$PROC/$SPID/cmdline" | grep -Fxq "$SELF" &&
+        tr '\000' '\n' < "$PROC/$SPID/cmdline" | grep -Fxq supervisor
+}
+ensure_service(){
+    boot_intent || return 1
+    [ -f "$STATE/enabled" ] && [ -s "$CONFIG" ] || return 0
+    supervisor_alive && return 0
+    # The lock also covers a supervisor starting up before its PID is written.
+    (exec 9>"$STATE/supervisor.lock"; flock -n 9) || return 0
+    nohup "$SELF" supervisor </dev/null >/dev/null 2>&1 &
+}
+# Compare elapsed wall time around sleep, not time spent on network probes.
+# A backwards clock step also merits a health check, not an unconditional restart.
+wake_gap(){
+    case "$1:$2" in *[!0-9:]*|:*|*:) return 1;; esac
+    [ "$2" -lt "$1" ] || [ $(($2-$1)) -ge "$WAKE_GAP" ]
 }
 log(){ echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$LOG/watchdog.log"; }
 xray_alive(){
@@ -197,10 +244,18 @@ supervisor(){
             notify_state CONNECTED; FAILURES=0; TICKS=0
             refresh_public
             while [ -f "$STATE/enabled" ]; do
+                BEFORE=$(date +%s)
                 sleep "$CHECK_INTERVAL"
+                AFTER=$(date +%s)
                 [ -f "$STATE/enabled" ] || break
                 if [ "$(network_signature)" != "$SIGNATURE" ]; then log 'Network changed'; WAIT=2; break; fi
                 if ! xray_alive; then log 'Xray exited'; WAIT=2; break; fi
+                if wake_gap "$BEFORE" "$AFTER"; then
+                    log 'Resume or clock change: immediate health check'
+                    if ! health; then log 'Resume health failed'; WAIT=2; break; fi
+                    FAILURES=0; TICKS=0
+                    continue
+                fi
                 TICKS=$((TICKS+1))
                 if [ $((TICKS % 5)) -eq 0 ]; then
                     trim_logs
@@ -221,16 +276,16 @@ supervisor(){
 }
 start_service(){
     [ -s "$CONFIG" ] || { echo 'No profile configured'; return 1; }
+    remember_intent_boot || return 1
     rm -f "$STATE/attempt.failure"
-    touch "$STATE/enabled"
-    nohup "$SELF" supervisor </dev/null >/dev/null 2>&1 &
+    touch "$STATE/enabled" || return 1
+    ensure_service || return 1
     echo 'VPN start requested'
 }
 stop_service(){
+    remember_intent_boot || return 1
     rm -f "$STATE/enabled"
-    SPID=$(cat "$STATE/supervisor.pid" 2>/dev/null)
-    case "$SPID" in ''|*[!0-9]*) SPID=0;; esac
-    if [ "$SPID" -gt 1 ] && [ -r "/proc/$SPID/cmdline" ] && tr '\000' ' ' < "/proc/$SPID/cmdline" | grep -Fq "$SELF supervisor"; then kill "$SPID" 2>/dev/null || true; fi
+    if supervisor_alive; then kill "$SPID" 2>/dev/null || true; fi
     (exec 9>"$STATE/supervisor.lock"; flock -w 45 9 && boot_state && cleanup) || return 1
     echo 'VPN stopped'
 }
@@ -238,6 +293,7 @@ status_service(){
     echo "===== XRAY VPN v$VERSION ====="
     printf 'State: '; cat "$STATE/status" 2>/dev/null || echo DIRECT
     printf 'Autostart: '; if [ -x "$HOOK" ]; then echo ENABLED; else echo DISABLED; fi
+    printf 'Supervisor: '; if supervisor_alive; then echo "RUNNING (PID $SPID)"; else echo STOPPED; fi
     printf 'Xray: '; if xray_alive; then echo "RUNNING (PID $P)"; grep -E 'VmRSS|VmSwap|Threads' "/proc/$P/status"; else echo STOPPED; fi
     printf 'Server domain: '; "$NODE" "$BASE/ui/runtime.js" endpoint "$CONFIG" 2>/dev/null | awk '{print $1}'
     printf 'Server IPv4: '; cat "$STATE/server.ip" 2>/dev/null || echo UNKNOWN
@@ -249,8 +305,10 @@ status_service(){
 }
 [ "${XRAY_VPN_TEST_SOURCE:-0}" = 1 ] && return 0
 case "$1" in
+ boot) flock -o -w 30 "$BASE/ui/control.lock" "$SELF" ensure;;
+ ensure) ensure_service;;
  start) start_service;; stop) stop_service;; restart) stop_service && start_service;; status) status_service;; supervisor) supervisor;;
- enable) mkdir -p /var/lib/webosbrew/init.d; printf '#!/bin/sh\n%s start\n' "$SELF" > "$HOOK"; chmod 755 "$HOOK";;
+ enable) mkdir -p "$(dirname "$HOOK")"; remember_intent_boot && printf '#!/bin/sh\n%s boot\n' "$SELF" > "$HOOK" && chmod 755 "$HOOK";;
  disable) rm -f "$HOOK";;
  logs) tail -40 "$LOG/watchdog.log" "$LOG/error.log" 2>/dev/null || true;;
  *) echo 'Usage: xray-vpn {start|stop|restart|status|enable|disable|logs}'; exit 1;;
