@@ -61,6 +61,8 @@ SWAPPED=0
 COMMITTED=0
 HAD_HOOK=0
 API_HOOK="$HOOK_DIR/96-xray-vpn-api"
+VPN_HOOK="$HOOK_DIR/95-xray-vpn"
+HAD_VPN_HOOK=0
 rollback(){
     RC=$?
     trap - EXIT INT TERM HUP
@@ -79,6 +81,7 @@ rollback(){
                 rm -f "$B/bin/xray-vpn" || FAILED=1
                 if [ -e "$TX/old/service" ]; then cp -p "$TX/old/service" "$B/bin/xray-vpn" || FAILED=1; fi
             fi
+            if [ "$HAD_VPN_HOOK" = 1 ]; then cp -p "$TX/old/vpn-hook" "$VPN_HOOK" || FAILED=1; fi
             if [ "$HAD_HOOK" = 1 ]; then cp -p "$TX/old/api-hook" "$API_HOOK" || FAILED=1
             else rm -f "$API_HOOK" || FAILED=1; fi
         fi
@@ -116,6 +119,7 @@ for f in $FILES release; do
     if [ -e "$D/$f" ]; then cp -pR "$D/$f" "$TX/old/$f"; fi
 done
 if [ -e "$B/bin/xray-vpn" ]; then cp -p "$B/bin/xray-vpn" "$TX/old/service"; fi
+if [ -x "$VPN_HOOK" ]; then cp -p "$VPN_HOOK" "$TX/old/vpn-hook"; HAD_VPN_HOOK=1; fi
 if [ -e "$API_HOOK" ]; then cp -p "$API_HOOK" "$TX/old/api-hook"; HAD_HOOK=1; fi
 if [ "$KEEP" = 0 ] && [ -x "$B/bin/xray-vpn" ]; then
     VPN_STOPPED=1
@@ -126,7 +130,14 @@ for f in $FILES; do
     rm -rf "$D/$f"
     mv "$TX/new/$f" "$D/$f"
 done
-if [ "$KEEP" = 0 ]; then mv "$TX/new/service" "$B/bin/xray-vpn"; fi
+if [ "$KEEP" = 0 ]; then
+    mv "$TX/new/service" "$B/bin/xray-vpn"
+    if [ "$HAD_VPN_HOOK" = 1 ]; then
+        printf '#!/bin/sh\n%s boot\n' "$B/bin/xray-vpn" > "$VPN_HOOK.new"
+        chmod 755 "$VPN_HOOK.new"
+        mv "$VPN_HOOK.new" "$VPN_HOOK"
+    fi
+fi
 if [ "$KEEP" = 0 ] && [ "$WAS" = 1 ]; then
     "$B/bin/xray-vpn" start 7>&- 8>&- >/dev/null
 fi

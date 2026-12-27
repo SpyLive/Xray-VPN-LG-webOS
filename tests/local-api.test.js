@@ -17,14 +17,17 @@ function request(action,opt){
 async function waitReady(){for(var i=0;i<60;i++){try{var r=await request('status');if(r.code===200)return r;}catch(e){}await delay(200);}throw Error('API did not start');}
 function children(){var p=Number(fs.readFileSync(ui+'/local-supervisor.pid','utf8').trim());return cp.execFileSync('ps',['-eo','pid=,ppid=,args='],{encoding:'utf8'}).split('\n').map(function(l){return l.trim().match(/^(\d+)\s+(\d+)\s+(.*)$/);}).filter(function(m){return m&&Number(m[2])===p&&m[3].indexOf(ui+'/local-api.js')>=0;}).map(function(m){return Number(m[1]);});}
 async function main(){
- fs.mkdirSync(ui);fs.mkdirSync(tmp+'/state');fs.writeFileSync(tmp+'/state/status','DIRECT');
+ fs.mkdirSync(ui);fs.mkdirSync(tmp+'/bin');fs.mkdirSync(tmp+'/state');fs.writeFileSync(tmp+'/state/status','DIRECT');
  fs.writeFileSync(ui+'/local-token',key+'\n',{mode:384});fs.mkdirSync(ui+'/www');fs.writeFileSync(ui+'/www/index.html','test UI');fs.copyFileSync(path.join(__dirname,'../app/icon.png'),ui+'/www/icon.png');
  ['local-api.js','http-common.js','status.js'].forEach(function(n){fs.copyFileSync(src+'/'+n,ui+'/'+n);});
  fs.writeFileSync(ui+'/release',version);process.env.XRAY_VPN_UI=ui;process.env.XRAY_VPN_NODE=process.execPath;
+ fs.writeFileSync(tmp+'/bin/xray-vpn','#!/bin/sh\n[ "$1" = ensure ] || exit 1\necho ensure >> "'+tmp+'/guardian-calls"\n',{mode:448});
  fs.writeFileSync(service,fs.readFileSync(src+'/local-service','utf8'),{mode:448});
  fs.writeFileSync(ui+'/control','#!/bin/sh\nexec '+process.execPath+' '+ui+'/mock.js "$@"\n',{mode:448});
  fs.writeFileSync(ui+'/mock.js',"var fs=require('fs'),a=process.argv[2];var d=fs.readFileSync(0,'utf8');fs.appendFileSync("+JSON.stringify(ui+'/calls')+",a+'\\n');if(a==='restart')setTimeout(function(){console.log(JSON.stringify({message:'done'}));},700);else console.log(JSON.stringify({state:'CONNECTED',action:a,data:d}));");
  assert.equal(run('start').status,0);var r=await waitReady();assert.equal(JSON.parse(r.body).apiVersion,version);
+ for(var j=0;j<20&&!fs.existsSync(tmp+'/guardian-calls');j++)await delay(100);
+ assert.equal(fs.readFileSync(tmp+'/guardian-calls','utf8'),'ensure\n');
  assert.equal(run('start').status,0);await delay(200);assert.equal(run('status').status,0);
  assert.equal((await request('status',{noToken:true})).code,401);
  assert.equal((await request('status',{headers:{'X-Xray-Token':'wrong'}})).code,401);

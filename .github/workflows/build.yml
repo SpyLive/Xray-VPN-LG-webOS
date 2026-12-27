@@ -34,6 +34,7 @@ jobs:
           node tests/runtime.test.js
           sh tests/watchdog-retry.test.sh
           sh tests/network.test.sh
+          sh tests/resume-recovery.test.sh
           node tests/status.test.js
           node tests/storage.test.js
           node tests/controller.test.js

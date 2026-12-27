@@ -38,7 +38,16 @@ try{
  assert.equal(read(D+'/profiles/original.json'),'synthetic profile');
  assert.equal(read(B+'/config/client.json'),'{"test":"mock"}');
  assert.ok(read(tmp+'/vpn-calls').endsWith('start\n'));
+ assert.equal(read(hooks+'/95-xray-vpn'),'preserve existing hook');
  assert.ok(read(D+'/local-service').indexOf('/api-calls')>=0);
  assert.ok(!fs.readdirSync(B).some(function(n){return n.indexOf('.upgrade.')===0;}));
+ // Successful changed-service update with VPN manually off: don't start it.
+ fs.unlinkSync(B+'/state/enabled');fs.unlinkSync(tmp+'/vpn-calls');
+ write(A+'/backend/local-service','#!/bin/sh\nexit 0\n',448);
+ install();
+ assert.equal(read(tmp+'/vpn-calls'),'stop\n');
+ assert.ok(!fs.existsSync(B+'/state/enabled'));
+ assert.equal(read(hooks+'/95-xray-vpn'),'#!/bin/sh\n'+B+'/bin/xray-vpn boot\n');
+ assert.equal(read(D+'/local-token'),token);
  console.log('PASS: upgrade preserves profiles, active config, notification/autostart/desired state, token and running VPN; repeat install idempotent (mock TV)');
 }finally{fs.rmSync(tmp,{recursive:true,force:true});}
