@@ -41,7 +41,7 @@ function collect(base, opts) {
     // /proc/net/route is little-endian IPv4. Both /1 routes must exist on TUN.
     if (state === 'CONNECTED') {
         var routes = read(proc+'/net/route').split('\n').map(function (row) { return row.trim().split(/\s+/); });
-        function half(dest) { return routes.some(function (r) { return r[0]==='xray0' && r[1]===dest && r[7]==='00000080' && (parseInt(r[3],16)&1); }); }
+        var half = function (dest) { return routes.some(function (r) { return r[0]==='xray0' && r[1]===dest && r[7]==='00000080' && (parseInt(r[3],16)&1); }); };
         if (!alive || !half('00000000') || !half('00000080') || !desired) state = 'DEGRADED';
     }
     var v = {};
