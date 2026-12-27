@@ -9,6 +9,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "SpyLive/Xray-VPN-LG-webOS"
 APP_ID = "org.xrayvpn.lg"
+# Homebrew 0.7.3 DetailsPanel renders shortDescription as sanitized HTML.
+# Its .rich-description margin-top is -1em; paragraph markup supplies the
+# normal top margin and avoids clipping the first line of plain text.
+DESCRIPTION_HTML = (
+    "<p>Xray VPN — VPN-клиент для телевизоров LG с webOS 3.x (ARMv7) и root-доступом.</p>"
+    "<p>Поддерживает VLESS с XHTTP, TCP/RAW, WebSocket и gRPC, TLS/REALITY, импорт и выбор профилей.</p>"
+    "<p>Русский интерфейс, управление пультом, автозапуск, восстановление соединения, статистика трафика, диагностика и защищённая HTTPS-панель.</p>"
+    "<p>Для работы нужен собственный VPN-профиль. Приложение не содержит готовых серверов или ключей.</p>"
+)
 
 
 def generate(ipk, out):
@@ -33,7 +42,7 @@ def generate(ipk, out):
     package = {
         "id": APP_ID,
         "title": "Xray VPN",
-        "shortDescription": "Xray VPN для rooted LG webOS 3.x ARMv7. Тестовые версии требуют проверки на ТВ.",
+        "shortDescription": DESCRIPTION_HTML,
         "iconUri": f"https://raw.githubusercontent.com/{REPO}/{tag}/app/icon.png",
         "manifest": manifest,
     }
