@@ -52,4 +52,5 @@ assert ipk.name == f'{p["id"]}_{m["version"]}_all.ipk'
 assert m["ipkUrl"] == f'https://github.com/SpyLive/Xray-VPN-LG-webOS/releases/download/v{m["version"]}/{ipk.name}'
 assert m["ipkHash"]["sha256"] == hashlib.sha256(ipk.read_bytes()).hexdigest()
 assert m["ipkSize"] == ipk.stat().st_size
+assert "/releases/latest/" not in m["ipkUrl"]  # catalog may move, package bytes must not
 print("PASS: Homebrew 0.7.3 packages/manifest, version, HTTPS URL and SHA256")

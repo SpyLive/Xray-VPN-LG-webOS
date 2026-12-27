@@ -28,6 +28,7 @@ jobs:
             sh -n "$script"
           done
           bash -n scripts/publish-release.sh
+          bash -n scripts/verify-latest-catalog.sh
           node tests/model.test.js
           node tests/runtime.test.js
           sh tests/watchdog-retry.test.sh
@@ -72,9 +73,17 @@ jobs:
           python3 tests/package_test.py "$ipk"
           python3 scripts/homebrew-catalog.py "$ipk" dist/repo.json
           python3 tests/homebrew-catalog-test.py "$ipk" dist/repo.json
+          bash tests/latest-catalog.test.sh "$ipk" dist/repo.json
           ar t "$ipk"
           dpkg-deb -I "$ipk"
           (cd dist && sha256sum ./*.ipk > SHA256SUMS.txt)
+      - name: Verify published Latest Homebrew catalog
+        if: github.repository == 'SpyLive/Xray-VPN-LG-webOS'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          bash scripts/verify-latest-catalog.sh "$tag"
       - name: CI artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -106,7 +115,7 @@ jobs:
         with:
           name: xray-vpn-webos-ipk
           path: dist
-      - name: Publish main release and verify catalogs
+      - name: Publish main release and verify Latest catalog
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/publish-release.sh
