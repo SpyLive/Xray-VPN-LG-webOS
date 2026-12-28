@@ -1,5 +1,5 @@
 #!/bin/sh
-VERSION=1.2.4
+VERSION=1.2.5
 # XRAY_VPN_* overrides are for isolated test fixtures, not production configuration.
 BASE=${XRAY_VPN_BASE:-/media/developer/xray-vpn}
 BIN="$BASE/bin/xray"
@@ -284,9 +284,11 @@ start_service(){
 }
 stop_service(){
     remember_intent_boot || return 1
+    WAS_STATE=
     rm -f "$STATE/enabled"
-    if supervisor_alive; then kill "$SPID" 2>/dev/null || true; fi
+    if supervisor_alive; then WAS_STATE=$(cat "$STATE/status" 2>/dev/null || true); kill "$SPID" 2>/dev/null || true; fi
     (exec 9>"$STATE/supervisor.lock"; flock -w 45 9 && boot_state && cleanup) || return 1
+    [ "$WAS_STATE" != CONNECTED ] || notify_state DIRECT
     echo 'VPN stopped'
 }
 status_service(){
